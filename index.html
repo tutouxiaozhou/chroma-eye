@@ -1,0 +1,326 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport"
+        content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <title>你的眼睛值几万 · 极速调色考</title>
+  <style>
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+    html, body {
+      height: 100%;
+      background-color: #0E0E10;
+      color: #F4F4F6;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
+      -webkit-font-smoothing: antialiased;
+      -webkit-tap-highlight-color: transparent;
+      -webkit-touch-callout: none;
+      -webkit-user-select: none;
+      user-select: none;
+      touch-action: manipulation;
+    }
+    .app-shell {
+      position: relative;
+      width: 100%;
+      max-width: 460px;
+      height: 100vh;
+      height: var(--app-height, 100vh);
+      margin-left: auto;
+      margin-right: auto;
+      display: flex;
+      flex-direction: column;
+      background-color: #161618;
+      overflow: hidden;
+    }
+    .is-hidden {
+      display: none !important;
+    }
+  </style>
+  <link rel="stylesheet" href="./assets/style.css" />
+</head>
+<body>
+  <main class="app-shell">
+    <!-- 首屏：暗房色卡定级入口（静态首屏立即可读） -->
+    <section id="screen-start" class="screen-start">
+      <div class="start-nav">
+        <span class="start-wordmark">极速调色考</span>
+        <button id="open-rank-home-btn" type="button" class="mini-btn is-hidden">全网眼力榜</button>
+      </div>
+      <div class="start-top">
+        <button id="swatch-fan" type="button" class="swatch-fan" aria-label="点击换一组展示色卡">
+          <div class="fan-chip fan-1">
+            <span class="chip-fill" style="background-color:#2E5894;"></span>
+            <span class="chip-foot"><span class="chip-name">群青头巾</span><span class="chip-hex tabular">#2E5894</span></span>
+          </div>
+          <div class="fan-chip fan-2">
+            <span class="chip-fill" style="background-color:#89A8A8;"></span>
+            <span class="chip-foot"><span class="chip-name">雨过天青</span><span class="chip-hex tabular">#89A8A8</span></span>
+          </div>
+          <div class="fan-chip fan-3">
+            <span class="chip-fill" style="background-color:#D49A89;"></span>
+            <span class="chip-foot"><span class="chip-name">白桃奶杏</span><span class="chip-hex tabular">#D49A89</span></span>
+          </div>
+          <div class="fan-chip fan-4">
+            <span class="chip-fill" style="background-color:#B8332A;"></span>
+            <span class="chip-foot"><span class="chip-name">烤栗番茄</span><span class="chip-hex tabular">#B8332A</span></span>
+          </div>
+        </button>
+        <p class="fan-caption">点色卡可随机洗牌 · 50 色高颜值题库</p>
+      </div>
+
+      <div class="start-body">
+        <h1 class="start-title">你的眼睛值几万</h1>
+        <p class="start-desc">口红色号、东方微差、错觉陷阱与 3.2 秒盲调，用感知色差测出真实眼力身价。</p>
+
+        <div class="mode-switch" role="radiogroup" aria-label="选择挑战模式">
+          <button id="mode-daily" type="button" role="radio" aria-checked="true" class="mode-btn is-selected">
+            今日同题 PK
+          </button>
+          <button id="mode-random" type="button" role="radio" aria-checked="false" class="mode-btn">
+            随机刷题
+          </button>
+          <button id="mode-endless" type="button" role="radio" aria-checked="false" class="mode-btn">
+            极限无尽
+          </button>
+        </div>
+        <p id="mode-hint" class="mode-hint tabular">今日同卷可去评论区比精准度</p>
+        <p id="personal-record" class="personal-record tabular is-hidden"></p>
+
+        <div class="rule-strip">
+          <div class="rule-cell">
+            <span id="rule-k-1" class="rule-k">5 关递进定级</span>
+            <span id="rule-v-1" class="rule-v">错觉干扰 + 瞬时盲调</span>
+          </div>
+          <div class="rule-cell">
+            <span id="rule-k-2" class="rule-k">全局 1 次锦囊</span>
+            <span id="rule-v-2" class="rule-v">去干扰或偷看，扣 2 分</span>
+          </div>
+        </div>
+
+        <p id="startup-status" class="startup-status" role="status">正在校准暗房色盘。若长时间未就绪，请退出后重新打开。</p>
+        <button id="start-btn" type="button" class="primary-cta" disabled>开始测色感</button>
+      </div>
+    </section>
+
+    <!-- 考试主界面 -->
+    <section id="screen-play" class="screen-play is-hidden">
+      <header class="play-hud">
+        <div class="hud-left">
+          <span id="round-counter" class="round-counter tabular">第 1 / 5 关</span>
+          <span class="sep" aria-hidden="true">·</span>
+          <span id="round-title" class="round-title">裸眼校色</span>
+        </div>
+        <div class="hud-right">
+          <span id="streak-text" class="streak-text tabular is-hidden">连中 2</span>
+          <span id="lives-text" class="lives-text is-hidden" aria-label="剩余生命">♥♥♥</span>
+          <span id="timer-text" class="timer-text tabular">18.0s</span>
+          <button id="mute-btn" type="button" class="mini-btn" aria-pressed="false">音效开</button>
+        </div>
+      </header>
+
+      <!-- 顶部实时倒计时细条 + 进度轨 -->
+      <div class="timer-rail" aria-hidden="true">
+        <div id="timer-bar-fill" class="timer-bar-fill"></div>
+      </div>
+
+      <div class="round-banner">
+        <div class="color-meta">
+          <h2 id="target-name" class="target-name">烂番茄烤栗红</h2>
+          <div id="progress-dots" class="progress-dots" aria-hidden="true">
+            <span class="p-dot"></span>
+            <span class="p-dot"></span>
+            <span class="p-dot"></span>
+            <span class="p-dot"></span>
+            <span class="p-dot"></span>
+          </div>
+          <span id="target-tag" class="target-tag is-hidden">美妆经典</span>
+        </div>
+        <p id="round-rule" class="round-rule">热身局 · 拖动色盘与色相条，尽可能贴近目标色</p>
+      </div>
+
+      <!-- 核心色块对比区（支持错觉陷阱外框、记忆盖牌光条、交卷无缝拼接） -->
+      <div id="swatch-stage" class="swatch-stage">
+        <div id="target-well" class="swatch-well target-well">
+          <div id="target-swatch" class="swatch-box">
+            <span class="swatch-caption">目标色</span>
+            <span id="memory-badge" class="memory-countdown tabular is-hidden">3.2s</span>
+            <div id="memory-bar-track" class="memory-bar-track is-hidden" aria-hidden="true">
+              <div id="memory-bar-fill" class="memory-bar-fill"></div>
+            </div>
+          </div>
+          <div id="memory-veil" class="memory-veil is-hidden">
+            <span class="veil-title">已盖牌 · 凭记忆盲调</span>
+            <span class="veil-sub">交卷瞬间翻牌揭晓</span>
+          </div>
+        </div>
+
+        <div id="guess-well" class="swatch-well guess-well">
+          <div id="guess-swatch" class="swatch-box">
+            <span class="swatch-caption">你的调色</span>
+            <span id="guess-hex" class="swatch-hex tabular">#7F7F7F</span>
+          </div>
+        </div>
+      </div>
+
+      <!-- 调色操作区 -->
+      <div id="controls-wrap" class="controls-wrap">
+        <div class="sv-canvas-wrap">
+          <canvas id="sv-canvas" class="sv-canvas" aria-label="饱和度与明度二维调色盘"></canvas>
+          <div id="sv-reticle" class="sv-reticle" aria-hidden="true"></div>
+          <div id="sv-loupe" class="sv-loupe is-hidden" aria-hidden="true"></div>
+        </div>
+
+        <div class="hue-row">
+          <button id="hue-minus" type="button" class="nudge-btn" aria-label="色相微调减">−</button>
+          <div id="hue-track" class="hue-track" role="slider" aria-label="色相条" aria-valuemin="0" aria-valuemax="360" aria-valuenow="0">
+            <div id="hue-thumb" class="hue-thumb"></div>
+          </div>
+          <button id="hue-plus" type="button" class="nudge-btn" aria-label="色相微调加">+</button>
+        </div>
+
+        <div class="play-actions">
+          <button id="lifeline-btn" type="button" class="lifeline-btn is-hidden">锦囊：遮蔽干扰框（全局仅 1 次，扣 2 分）</button>
+          <button id="submit-btn" type="button" class="primary-cta">锁定交卷</button>
+        </div>
+      </div>
+
+      <!-- 单关无缝拼合揭晓区 -->
+      <div id="reveal-wrap" class="reveal-wrap is-hidden">
+        <div class="reveal-score-row">
+          <div>
+            <div id="reveal-tier" class="reveal-tier">S 级色感</div>
+            <p id="reveal-diag" class="reveal-diag">肉眼几乎零色差</p>
+          </div>
+          <div class="reveal-nums">
+            <span id="reveal-acc" class="reveal-acc tabular">96.4%</span>
+            <span id="reveal-de" class="reveal-de tabular">ΔE 2.1</span>
+          </div>
+        </div>
+        <p id="reveal-note" class="reveal-note">黄皮显白王牌，红调里藏着一点橘棕</p>
+        <div class="reveal-hex-row tabular">
+          <span>目标 <strong id="reveal-target-hex">#B8332A</strong></span>
+          <span id="reveal-extra" class="reveal-extra"></span>
+          <span>你的 <strong id="reveal-guess-hex">#B4382F</strong></span>
+        </div>
+        <button id="next-round-btn" type="button" class="primary-cta">下一关</button>
+      </div>
+    </section>
+
+    <!-- 终局鉴定报告 -->
+    <section id="screen-result" class="screen-result is-hidden">
+      <header class="result-top">
+        <div class="result-top-bar">
+          <p id="result-mode-line" class="result-mode-line tabular">今日同题 PK · 2026.12.10</p>
+          <button id="preview-poster-btn" type="button" class="mini-btn">查看鉴定海报</button>
+        </div>
+        <h2 id="result-price" class="result-price tabular">¥58,600</h2>
+        <p id="result-rank" class="result-rank">S · 顶级审美眼</p>
+        <p id="result-summary" class="result-summary">口红色号盲猜大师，差半度灰都能一眼揪出来。</p>
+      </header>
+
+      <div class="result-metrics">
+        <div class="metric-col">
+          <span id="m1-label" class="metric-label">综合精准度</span>
+          <strong id="m1-val" class="metric-val tabular">93.2%</strong>
+        </div>
+        <div class="metric-col">
+          <span id="m2-label" class="metric-label">最佳单关</span>
+          <strong id="m2-val" class="metric-val tabular">98.1%</strong>
+        </div>
+        <div class="metric-col">
+          <span id="m3-label" class="metric-label">最高连击</span>
+          <strong id="m3-val" class="metric-val tabular">3 连中</strong>
+        </div>
+      </div>
+
+      <div class="bias-box">
+        <span class="bias-label">色偏诊断</span>
+        <p id="result-bias" class="bias-text">冷暖明暗极其均衡，几乎没有系统偏色</p>
+      </div>
+
+      <button id="result-rank-strip" type="button" class="result-rank-strip is-hidden">
+        <span id="result-rank-text" class="result-rank-text tabular">正在同步全网眼力榜…</span>
+        <span class="result-rank-cta">看全榜 →</span>
+      </button>
+
+      <div id="result-strips" class="result-strips" aria-label="色块拼接实测清单"></div>
+
+      <div class="result-actions">
+        <button id="post-note-btn" type="button" class="primary-cta">带鉴定海报发小红书</button>
+        <div class="secondary-row">
+          <button id="comment-pk-btn" type="button" class="secondary-link">评论区晒图 PK</button>
+          <button id="save-poster-btn" type="button" class="secondary-link">保存海报</button>
+          <button id="retry-btn" type="button" class="secondary-link">再来一局</button>
+          <button id="back-home-btn" type="button" class="secondary-link">换模式</button>
+        </div>
+      </div>
+    </section>
+
+    <!-- 高清鉴定海报浮层（支持预览、长按保存与私信分享） -->
+    <div id="poster-modal" class="poster-modal is-hidden" role="dialog" aria-modal="true" aria-label="高清色感鉴定海报">
+      <div class="poster-modal-head">
+        <span class="poster-modal-title">色感鉴定海报（长按或点击保存）</span>
+        <button id="close-poster-btn" type="button" class="mini-btn">关闭</button>
+      </div>
+      <div class="poster-modal-body">
+        <img id="poster-img" class="poster-img" alt="你的眼睛值几万色感鉴定报告海报" />
+      </div>
+      <div class="poster-modal-foot">
+        <button id="modal-save-btn" type="button" class="primary-cta">保存高清海报到相册</button>
+        <button id="modal-share-btn" type="button" class="secondary-link is-hidden">私信发给朋友 PK</button>
+      </div>
+    </div>
+
+    <!-- 全网眼力排行榜弹窗 -->
+    <div id="rank-modal" class="rank-modal is-hidden" role="dialog" aria-modal="true" aria-label="全网眼力排行榜">
+      <div class="rank-modal-head">
+        <h2 class="rank-modal-title">全网眼力榜</h2>
+        <div class="rank-head-actions">
+          <button id="rank-refresh-btn" type="button" class="mini-btn">刷新</button>
+          <button id="close-rank-btn" type="button" class="mini-btn">关闭</button>
+        </div>
+      </div>
+
+      <p id="rank-preview-note" class="rank-preview-note is-hidden">本地预览示意 · 上传小红书 9.51+ 并勾选头像昵称授权后展示全网真实榜单</p>
+
+      <div class="rank-board-tabs" role="tablist" aria-label="选择榜位">
+        <button id="rank-board-1" type="button" role="tab" aria-selected="true" class="mode-btn is-selected">今日同题榜</button>
+        <button id="rank-board-2" type="button" role="tab" aria-selected="false" class="mode-btn">极限无尽榜</button>
+      </div>
+
+      <div class="rank-period-tabs" role="tablist" aria-label="选择榜单周期">
+        <button type="button" role="tab" aria-selected="true" class="period-btn is-selected" data-period="day">今日</button>
+        <button type="button" role="tab" aria-selected="false" class="period-btn" data-period="week">本周</button>
+        <button type="button" role="tab" aria-selected="false" class="period-btn" data-period="all">总榜</button>
+      </div>
+
+      <div class="rank-my-bar">
+        <div class="rank-my-left">
+          <span class="rank-my-label">我的当前名次</span>
+          <strong id="rank-my-pos" class="rank-my-pos tabular">尚未参与本榜</strong>
+        </div>
+        <strong id="rank-my-score" class="rank-my-score tabular">--</strong>
+      </div>
+
+      <div id="rank-state-box" class="rank-state-box is-hidden" role="status">
+        <p id="rank-state-msg" class="rank-state-msg">正在加载榜单…</p>
+        <button id="rank-retry-btn" type="button" class="mini-btn is-hidden">重试</button>
+      </div>
+
+      <ol id="rank-list" class="rank-list" aria-label="排行榜前 100 名"></ol>
+    </div>
+
+    <div id="toast" class="toast" role="status" aria-live="polite"></div>
+  </main>
+
+  <script defer src="./assets/color-math.js"></script>
+  <script defer src="./assets/palettes.js"></script>
+  <script defer src="./assets/xhs-bridge.js"></script>
+  <script defer src="./assets/poster.js"></script>
+  <script defer src="./assets/app.js"></script>
+</body>
+</html>
