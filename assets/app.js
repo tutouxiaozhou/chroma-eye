@@ -11,18 +11,31 @@
   var audioCtx = null;
   var muted = false;
   var tickRaf = 0;
-  var lastTickAt = 0;
   var lastUrgentSec = -1;
-  var peekTimeout = 0;
   var toastTimer = 0;
 
+  // PLACEHOLDER: tune these 2–4 second costs after timed playtesting.
+  var HINT_COSTS = { lightness: 2, illusion: 3, peek: 4 };
+  var MIN_TIME_AFTER_HINT = 2;
+  var DAILY_RULES_VERSION = 2;
+  var LENSES = {
+    lightness: { title: '测光镜片', description: '下一段调色关可免费查看一次明暗方向。' },
+    memory: { title: '残像镜片', description: '下一段的记忆关，目标色多展示 1.5 秒。' },
+    shield: { title: '护心镜片', description: '下一段第一次失手时，抵消 1 次扣心。' },
+    time: { title: '缓时镜片', description: '下一段每关多 2 秒操作时间。' },
+    hue: { title: '校色镜片', description: '下一段调色关的起始色相更接近目标。' }
+  };
+
   var state = {
-    screen: 'start', // start | play | reveal | result
+    screen: 'start', // start | play | reveal | lens | result
     mode: 'daily', // daily | random | endless
     rounds: [],
+    dailySeed: 0,
+    practiceFocus: '',
+    lens: '',
+    lensOffer: [],
     roundIndex: 0,
     records: [],
-    endlessStage: 1,
     endlessCleared: 0,
     endlessLives: 3,
     endlessUsedMap: {},
@@ -35,10 +48,13 @@
     timeLeft: 18,
     memoryTotal: 0,
     memoryLeft: 0,
+    roundDeadline: 0,
+    memoryDeadline: 0,
     isVeiled: false,
+    isObserving: false,
     illusionCleared: false,
-    lifelineUsed: false,
-    lifelineUsedThisRound: false,
+    hintsUsed: {},
+    hintSeconds: 0,
     draggingSv: false,
     draggingHue: false,
     currentReport: null,
@@ -53,7 +69,8 @@
       bestExamScore: 0,
       dailyDate: '',
       dailyBest: 0,
-      endlessBest: 0
+      endlessBest: 0,
+      practiceScores: {}
     }
   };
 
@@ -130,11 +147,21 @@
 
   function setScreen(next) {
     state.screen = next;
+    var round = currentRound();
+    var inRound = next === 'play' || next === 'reveal';
+    var difference = inRound && round.options;
     dom.screenStart.classList.toggle('is-hidden', next !== 'start');
-    dom.screenPlay.classList.toggle('is-hidden', next !== 'play' && next !== 'reveal');
+    dom.screenPlay.classList.toggle('is-hidden', !inRound && next !== 'lens');
     dom.screenResult.classList.toggle('is-hidden', next !== 'result');
-    dom.controlsWrap.classList.toggle('is-hidden', next !== 'play');
+    dom.controlsWrap.classList.toggle('is-hidden', next !== 'play' || Boolean(difference));
     dom.revealWrap.classList.toggle('is-hidden', next !== 'reveal');
+    dom.swatchStage.classList.toggle('is-hidden', !inRound || Boolean(difference));
+    dom.differenceBoard.classList.toggle('is-hidden', !difference);
+    dom.roundBanner.classList.toggle('is-hidden', !inRound);
+    dom.timerRail.classList.toggle('is-hidden', next !== 'play');
+    dom.timerDisplay.classList.toggle('is-hidden', next !== 'play');
+    dom.lensPanel.classList.toggle('is-hidden', next !== 'lens');
+    if (next === 'play' || next === 'lens') dom.screenPlay.scrollTop = 0;
   }
 
   function shuffleStartFan() {
@@ -170,39 +197,66 @@
     dom.modeEndless.classList.toggle('is-selected', m === 'endless');
     dom.modeEndless.setAttribute('aria-checked', m === 'endless' ? 'true' : 'false');
 
+    dom.practiceOptions.classList.toggle('is-hidden', m !== 'random');
     if (m === 'daily') {
-      dom.modeHint.textContent = '今日题库 ' + CMath.getTodayLabel() + ' · 全网同卷可比精准度';
+      dom.modeHint.textContent = CMath.getTodayLabel() + ' · 同题、同起始色、同限时，成绩参与每日榜。';
       dom.ruleK1.textContent = '5 关递进定级';
-      dom.ruleV1.textContent = '错觉干扰 + 瞬时盲调';
-      dom.ruleK2.textContent = '全局 1 次锦囊';
-      dom.ruleV2.textContent = '去干扰或偷看，扣 2 分';
+      dom.ruleV1.textContent = '4 关调色 · 1 关辨色';
+      dom.ruleK2.textContent = '用时间换提示';
+      dom.ruleV2.textContent = '每项消耗 2–4 秒（暂定）';
+      dom.startBtn.textContent = '开始今日考试';
     } else if (m === 'random') {
-      dom.modeHint.textContent = '从 50 色高颜值题库随机抽 5 关，每局不重样';
-      dom.ruleK1.textContent = '5 关递进定级';
-      dom.ruleV1.textContent = '口红、东方色与名画色';
-      dom.ruleK2.textContent = '全局 1 次锦囊';
-      dom.ruleV2.textContent = '去干扰或偷看，扣 2 分';
+      var focus = getPracticeFocus();
+      dom.modeHint.textContent = focus ? '本局重点练' + Palettes.SKILLS[focus] + '，每次开局抽新题。'
+        : '先做一组混合练习，完成后按成绩推荐弱项。';
+      dom.ruleK1.textContent = '5 关专项练习';
+      dom.ruleV1.textContent = '可手选练习重点';
+      dom.ruleK2.textContent = '用时间换提示';
+      dom.ruleV2.textContent = '每项消耗 2–4 秒（暂定）';
+      dom.startBtn.textContent = '开始随机练习';
     } else {
-      dom.modeHint.textContent = '3 颗心极限冲关 · 及格线一路抬升至 91%';
-      dom.ruleK1.textContent = '难度无限升级';
-      dom.ruleV1.textContent = '越往后限时越短+双干扰';
-      dom.ruleK2.textContent = '连击回血机制';
-      dom.ruleV2.textContent = '连续 3 次 ≥93% 回复 1 心';
+      dom.modeHint.textContent = '带 3 颗心冲关，失手换同档题。调色达 91% 或 93% 可获精准荣誉。';
+      dom.ruleK1.textContent = '分段加难，封顶后比续航';
+      dom.ruleV1.textContent = '每连续通过 3 关回复 1 心';
+      dom.ruleK2.textContent = '镜片三选一';
+      dom.ruleV2.textContent = '每通过 2 关解锁一次';
+      dom.startBtn.textContent = '开始无尽冲关';
     }
 
     updatePersonalRecordBanner();
+  }
+
+  function weakestSkill(scores) {
+    return Object.keys(Palettes.SKILLS).reduce(function (weakest, skill) {
+      if (typeof scores[skill] !== 'number') return weakest;
+      return !weakest || scores[skill] < scores[weakest] ? skill : weakest;
+    }, '');
+  }
+
+  function getPracticeFocus() {
+    var choice = dom.practiceFocus.value;
+    return choice === 'auto' ? weakestSkill(state.savedStats.practiceScores) : choice;
+  }
+
+  function skillScores(records) {
+    var scores = {};
+    Object.keys(Palettes.SKILLS).forEach(function (skill) {
+      var samples = records.filter(function (rec) { return Palettes.getSkill(rec.spec) === skill; });
+      if (samples.length) {
+        scores[skill] = samples.reduce(function (sum, rec) { return sum + rec.eval.accuracy; }, 0) / samples.length;
+      }
+    });
+    return scores;
   }
 
   function updatePersonalRecordBanner() {
     var today = CMath.getTodayLabel();
     var s = state.savedStats;
     var text = '';
-    if (state.mode === 'daily' && s.dailyDate === today && s.dailyBest > 0) {
+    if (state.mode === 'daily' && s.dailyRules === DAILY_RULES_VERSION && s.dailyDate === today && s.dailyBest > 0) {
       text = '今日最高精准度 ' + s.dailyBest.toFixed(1) + '%';
     } else if (state.mode === 'endless' && s.endlessBest > 0) {
-      text = '无尽最高纪录：连闯 ' + s.endlessBest + ' 关';
-    } else if (s.bestExamScore > 0) {
-      text = '历史最高定级 ' + s.bestExamScore.toFixed(1) + '% · 已测 ' + s.examsDone + ' 局';
+      text = '无尽最高纪录 · 累计通过 ' + s.endlessBest + ' 关';
     }
     dom.personalRecord.textContent = text;
     dom.personalRecord.classList.toggle('is-hidden', !text);
@@ -293,32 +347,67 @@
     }
 
     if (state.streak >= 2) {
-      dom.streakText.textContent = '连中 ' + state.streak;
+      dom.streakText.textContent = (isEndless ? '连过 ' : '连中 ') + state.streak;
       dom.streakText.classList.remove('is-hidden');
     } else {
       dom.streakText.classList.add('is-hidden');
     }
   }
 
-  function updateLifelineButton() {
-    var round = currentRound();
-    if (!round || state.screen !== 'play' || state.mode === 'endless') {
-      dom.lifelineBtn.classList.add('is-hidden');
-      return;
+  function hintCost(hint) {
+    return hint === 'lightness' && state.lens === 'lightness' ? 0 : HINT_COSTS[hint];
+  }
+
+  function updateHints() {
+    var spec = currentRound().spec;
+    Object.keys(HINT_COSTS).forEach(function (hint) {
+      var button = dom.hintButtons[hint];
+      var used = state.hintsUsed[hint];
+      var cost = hintCost(hint);
+      var visible = hint === 'lightness' ||
+        (hint === 'illusion' && spec.illusion) ||
+        (hint === 'peek' && spec.memorySec > 0);
+      button.classList.toggle('is-hidden', !visible);
+      button.disabled = state.isObserving || Boolean(used) || (hint === 'peek' && !state.isVeiled) ||
+        state.timeLeft < cost + MIN_TIME_AFTER_HINT;
+      var label = used ? '已用' : cost ? '−' + cost + ' 秒' : '免费';
+      if (button.lastElementChild.textContent !== label) button.lastElementChild.textContent = label;
+    });
+  }
+
+  function useHint(hint) {
+    if (state.screen !== 'play' || state.isObserving || currentRound().options) return;
+    var now = global.performance.now();
+    updateRoundClock(now);
+    var button = dom.hintButtons[hint];
+    if (state.screen !== 'play' || button.disabled || button.classList.contains('is-hidden')) return;
+
+    var cost = hintCost(hint);
+    state.hintsUsed[hint] = true;
+    state.hintSeconds += cost;
+    state.roundDeadline -= cost * 1000;
+    var message;
+    if (hint === 'illusion') {
+      state.illusionCleared = true;
+      message = '已去除干扰外框';
+    } else if (hint === 'peek') {
+      state.isVeiled = false;
+      state.memoryTotal = 1.5;
+      state.memoryLeft = 1.5;
+      state.memoryDeadline = now + 1500;
+      message = '目标色重新展示 1.5 秒';
+    } else {
+      var dL = CMath.evaluateColorMatch(currentRound().color.hex, getCurrentGuessRgb()).bias.dL;
+      message = Math.abs(dL) < 1 ? '刚才的明暗接近目标'
+        : dL > 0 ? '刚才偏亮，可以调暗一点' : '刚才偏暗，可以调亮一点';
     }
-    var spec = round.spec;
-    var canShow = false;
-    var label = '';
-    if (spec.illusion && !state.illusionCleared) {
-      canShow = true;
-      label = state.lifelineUsed ? '锦囊已用完' : '锦囊：遮蔽干扰框（全局仅 1 次，扣 2 分）';
-    } else if (spec.memorySec > 0 && state.isVeiled) {
-      canShow = true;
-      label = state.lifelineUsed ? '锦囊已用完' : '锦囊：偷看目标色 1.5 秒（全局仅 1 次，扣 2 分）';
-    }
-    dom.lifelineBtn.classList.toggle('is-hidden', !canShow);
-    dom.lifelineBtn.textContent = label;
-    dom.lifelineBtn.disabled = state.lifelineUsed || state.lifelineUsedThisRound;
+
+    dom.hintFeedback.textContent = message + (cost ? ' · 已用 ' + cost + ' 秒' : ' · 镜片生效');
+    dom.hintFeedback.classList.remove('is-hidden');
+    applyTargetSwatchStyle();
+    updateRoundClock(now);
+    playTone(520, 0.1, 'triangle', 0.08);
+    Bridge.vibrate('medium');
   }
 
   function applyTargetSwatchStyle() {
@@ -336,7 +425,7 @@
     dom.targetWell.style.backgroundColor = showIllusion ? (color.trapHex || '#FF7A1A') : '#202024';
 
     dom.memoryVeil.classList.toggle('is-hidden', !state.isVeiled || state.screen !== 'play');
-    var showMem = spec.memorySec > 0 && !state.isVeiled && state.screen === 'play';
+    var showMem = spec.memorySec > 0 && !state.isVeiled && !state.isObserving && state.screen === 'play';
     dom.memoryBadge.classList.toggle('is-hidden', !showMem);
     dom.memoryBarTrack.classList.toggle('is-hidden', !showMem);
     if (showMem) {
@@ -347,68 +436,103 @@
   }
 
   function stopTimer() {
-    if (tickRaf) {
-      global.cancelAnimationFrame(tickRaf);
-      tickRaf = 0;
+    if (tickRaf) global.cancelAnimationFrame(tickRaf);
+    tickRaf = 0;
+  }
+
+  function updateRoundPhase() {
+    var spec = currentRound().spec;
+    var splitMemory = state.mode === 'endless' && spec.memorySec > 0;
+    dom.timerPhase.classList.toggle('is-hidden', !splitMemory);
+    dom.timerPhase.textContent = state.isObserving ? '观察' : '调色';
+    dom.timerDisplay.classList.toggle('is-observing', state.isObserving);
+    dom.timerBarFill.classList.toggle('is-observing', state.isObserving);
+    dom.controlsWrap.toggleAttribute('inert', state.isObserving);
+    dom.submitBtn.disabled = state.isObserving;
+
+    if (state.isObserving) {
+      dom.roundRule.textContent = '先记住目标色，盖牌后有 ' + state.timeLimit + ' 秒调色。';
+    } else {
+      dom.roundRule.textContent = spec.ruleText;
     }
-    if (peekTimeout) {
-      global.clearTimeout(peekTimeout);
-      peekTimeout = 0;
+  }
+
+  function updateRoundClock(now) {
+    state.timeLeft = Math.max(0, (state.roundDeadline - now) / 1000);
+
+    if (state.memoryDeadline && !state.isVeiled) {
+      state.memoryLeft = Math.max(0, (state.memoryDeadline - now) / 1000);
+      if (state.memoryLeft <= 0) {
+        state.isVeiled = true;
+        if (state.isObserving) {
+          state.isObserving = false;
+          updateRoundPhase();
+        }
+        applyTargetSwatchStyle();
+        if (state.timeLeft > 0) {
+          playTone(290, 0.09, 'triangle', 0.075);
+          Bridge.vibrate('light');
+        }
+      } else if (!state.isObserving) {
+        dom.memoryBadge.textContent = state.memoryLeft.toFixed(1) + 's';
+        dom.memoryBarFill.style.width = (state.memoryLeft / state.memoryTotal * 100).toFixed(1) + '%';
+      }
     }
+
+    var remaining = state.isObserving ? state.memoryLeft : state.timeLeft;
+    var limit = state.isObserving ? state.memoryTotal : state.timeLimit;
+    dom.timerText.textContent = remaining.toFixed(1) + 's';
+    dom.timerBarFill.style.transform = 'scaleX(' + (remaining / limit).toFixed(4) + ')';
+
+    var urgent = !state.isObserving && state.timeLeft <= 5;
+    dom.timerText.classList.toggle('is-urgent', urgent);
+    dom.timerBarFill.classList.toggle('is-urgent', urgent);
+    if (urgent) {
+      var secInt = Math.ceil(state.timeLeft);
+      if (secInt !== lastUrgentSec && secInt > 0) {
+        lastUrgentSec = secInt;
+        playTone(760, 0.045, 'sine', 0.045);
+        Bridge.vibrate('light');
+      }
+    }
+
+    if (state.timeLeft <= 0) submitRound(true);
+    else if (!state.isObserving && !currentRound().options) updateHints();
   }
 
   function startRoundTimer() {
     stopTimer();
-    lastTickAt = 0;
     lastUrgentSec = -1;
+    var now = global.performance.now();
+    state.memoryDeadline = state.memoryTotal ? now + state.memoryTotal * 1000 : 0;
+    var operationStart = state.isObserving ? state.memoryDeadline : now;
+    state.roundDeadline = operationStart + state.timeLimit * 1000;
+    updateRoundClock(now);
 
-    function loop(now) {
+    function loop(frameTime) {
       if (state.screen !== 'play') return;
-      var dt = lastTickAt ? Math.min(0.05, (now - lastTickAt) / 1000) : 0.016;
-      lastTickAt = now;
-
-      state.timeLeft = Math.max(0, state.timeLeft - dt);
-      dom.timerText.textContent = state.timeLeft.toFixed(1) + 's';
-
-      var ratio = state.timeLimit > 0 ? Math.max(0, state.timeLeft / state.timeLimit) : 0;
-      dom.timerBarFill.style.transform = 'scaleX(' + ratio.toFixed(4) + ')';
-
-      var urgent = state.timeLeft <= 5.0;
-      dom.timerText.classList.toggle('is-urgent', urgent);
-      dom.timerBarFill.classList.toggle('is-urgent', urgent);
-      if (urgent) {
-        var secInt = Math.ceil(state.timeLeft);
-        if (secInt !== lastUrgentSec && secInt > 0) {
-          lastUrgentSec = secInt;
-          playTone(760, 0.045, 'sine', 0.045);
-          Bridge.vibrate('light');
-        }
-      }
-
-      var round = currentRound();
-      if (round.spec.memorySec > 0 && !state.isVeiled && state.memoryLeft > 0) {
-        state.memoryLeft = Math.max(0, state.memoryLeft - dt);
-        dom.memoryBadge.textContent = state.memoryLeft.toFixed(1) + 's';
-        var memPct = state.memoryTotal > 0 ? Math.max(0, (state.memoryLeft / state.memoryTotal) * 100) : 0;
-        dom.memoryBarFill.style.width = memPct.toFixed(1) + '%';
-        if (state.memoryLeft <= 0) {
-          state.isVeiled = true;
-          playTone(290, 0.09, 'triangle', 0.075);
-          Bridge.vibrate('light');
-          applyTargetSwatchStyle();
-          updateLifelineButton();
-        }
-      }
-
-      if (state.timeLeft <= 0) {
-        submitRound(true);
-        return;
-      }
-
-      tickRaf = global.requestAnimationFrame(loop);
+      updateRoundClock(Math.max(now, frameTime));
+      if (state.screen === 'play') tickRaf = global.requestAnimationFrame(loop);
     }
 
     tickRaf = global.requestAnimationFrame(loop);
+  }
+
+  function renderDifferenceBoard(round) {
+    dom.differenceBoard.replaceChildren();
+    round.options.forEach(function (hex, index) {
+      var card = document.createElement('button');
+      card.type = 'button';
+      card.className = 'difference-card';
+      card.setAttribute('data-choice', String(index));
+      var fill = document.createElement('span');
+      fill.className = 'difference-fill';
+      fill.style.backgroundColor = hex;
+      var label = document.createElement('span');
+      label.textContent = '色卡 ' + (index + 1);
+      card.append(fill, label);
+      dom.differenceBoard.appendChild(card);
+    });
   }
 
   function loadRound(index) {
@@ -417,26 +541,33 @@
     var spec = round.spec;
     var color = round.color;
 
-    var targetRgb = CMath.hexToRgb(color.hex);
-    var targetHsv = CMath.rgbToHsv(targetRgb.r, targetRgb.g, targetRgb.b);
-    state.hue = (targetHsv.h + 115 + Math.floor(Math.random() * 90)) % 360;
+    state.hue = round.initialHue || 0;
+    if (state.lens === 'hue' && !round.options) {
+      state.hue = (state.hue - 90 + 360) % 360;
+    }
     state.sat = 46;
     state.val = 58;
-    state.timeLimit = spec.timeLimit;
-    state.timeLeft = spec.timeLimit;
-    state.memoryTotal = spec.memorySec;
-    state.memoryLeft = spec.memorySec;
+    state.timeLimit = spec.timeLimit + (state.lens === 'time' ? 2 : 0);
+    state.timeLeft = state.timeLimit;
+    state.memoryTotal = spec.memorySec || 0;
+    if (state.memoryTotal && state.lens === 'memory') state.memoryTotal += 1.5;
+    state.memoryLeft = state.memoryTotal;
+    state.isObserving = state.mode === 'endless' && state.memoryTotal > 0;
     state.isVeiled = false;
     state.illusionCleared = false;
-    state.lifelineUsedThisRound = false;
+    state.hintsUsed = {};
+    state.draggingSv = false;
+    state.draggingHue = false;
+    dom.hintFeedback.textContent = '';
+    dom.hintFeedback.classList.add('is-hidden');
 
     dom.roundCounter.textContent = state.mode === 'endless'
       ? '无尽第 ' + spec.index + ' 关'
       : '第 ' + spec.index + ' / ' + state.rounds.length + ' 关';
     dom.roundTitle.textContent = spec.title;
-    dom.targetName.textContent = color.name;
-    dom.targetTag.textContent = color.tag;
-    dom.roundRule.textContent = spec.ruleText;
+    dom.targetName.textContent = round.options ? '哪一块颜色不同？' : color.name;
+    dom.targetTag.textContent = state.lens ? LENSES[state.lens].title : color.tag;
+    updateRoundPhase();
     dom.swatchStage.classList.remove('is-revealed');
     dom.timerBarFill.style.transform = 'scaleX(1)';
     dom.timerBarFill.classList.remove('is-urgent');
@@ -445,33 +576,58 @@
 
     setScreen('play');
     updateProgressDots();
-    applyTargetSwatchStyle();
-    updateLifelineButton();
-
-    global.setTimeout(function () {
+    if (round.options) {
+      renderDifferenceBoard(round);
+    } else {
+      updateHints();
+      applyTargetSwatchStyle();
       renderSvCanvas();
       syncPickerVisuals();
-    }, 20);
+    }
 
     startRoundTimer();
   }
 
-  function submitRound(timedOut) {
-    if (state.screen !== 'play') return;
+  function endlessPrecisionTitle(accuracy) {
+    if (accuracy >= 93) return '精准大师';
+    if (accuracy >= 91) return '高精准';
+    return '';
+  }
+
+  function submitRound(timedOut, choice) {
+    if (state.screen !== 'play' || state.isObserving) return;
+    timedOut = timedOut || global.performance.now() >= state.roundDeadline;
+    if (timedOut) choice = undefined;
     stopTimer();
+    state.draggingSv = false;
+    state.draggingHue = false;
     dom.svLoupe.classList.add('is-hidden');
 
     var round = currentRound();
-    var guessRgb = getCurrentGuessRgb();
-    var guessHex = CMath.rgbToHex(guessRgb.r, guessRgb.g, guessRgb.b);
-    var evalRes = CMath.evaluateColorMatch(round.color.hex, guessRgb);
+    var guessHex;
+    var evalRes;
+    if (round.options) {
+      var correct = choice === round.answer;
+      guessHex = round.options[choice] || null;
+      evalRes = {
+        accuracy: correct ? 100 : 0,
+        tier: correct ? 'SSS' : 'C',
+        diagnosis: (timedOut ? '超时未选' : correct ? '找对了' : '选错了') + ' · 不同的是色卡 ' + (round.answer + 1)
+      };
+    } else {
+      var guessRgb = getCurrentGuessRgb();
+      guessHex = CMath.rgbToHex(guessRgb.r, guessRgb.g, guessRgb.b);
+      evalRes = CMath.evaluateColorMatch(round.color.hex, guessRgb);
+    }
 
     var isEndless = state.mode === 'endless';
     var passLine = isEndless ? round.spec.passThreshold : 0;
     var failedEndless = isEndless && evalRes.accuracy < passLine;
     var extraMsg = '';
+    var shielded = failedEndless && state.lens === 'shield';
 
-    if (evalRes.accuracy >= 93) {
+    var continuesStreak = isEndless ? !failedEndless : evalRes.accuracy >= 93;
+    if (continuesStreak) {
       state.streak += 1;
       if (state.streak > state.maxStreak) state.maxStreak = state.streak;
     } else {
@@ -480,17 +636,23 @@
 
     if (isEndless) {
       if (failedEndless) {
-        state.endlessLives -= 1;
-        extraMsg = '未达 ' + passLine + '%，失去 1 颗心';
+        if (shielded) {
+          state.lens = '';
+          extraMsg = '护心镜片抵消了这次扣心';
+          dom.targetTag.textContent = '护心镜片已用';
+        } else {
+          state.endlessLives -= 1;
+          extraMsg = round.options ? '辨色失手，失去 1 颗心' : '未达 ' + passLine + '%，失去 1 颗心';
+        }
       } else {
         state.endlessCleared += 1;
         if (state.streak > 0 && state.streak % 3 === 0 && state.endlessLives < 3) {
           state.endlessLives += 1;
-          extraMsg = '3 连中回满 1 颗心';
+          extraMsg = '连续通过 3 关，回复 1 心';
         } else if (state.streak >= 2) {
-          extraMsg = '火热 ' + state.streak + ' 连中';
+          extraMsg = '连续通过 ' + state.streak + ' 关';
         } else {
-          extraMsg = '过关（及格线 ' + passLine + '%）';
+          extraMsg = round.options ? '辨色过关' : '过关（及格线 ' + passLine + '%）';
         }
       }
     } else if (state.streak >= 2) {
@@ -501,6 +663,7 @@
       spec: round.spec,
       color: round.color,
       guessHex: guessHex,
+      options: round.options,
       timedOut: Boolean(timedOut),
       passed: !failedEndless,
       eval: evalRes
@@ -510,61 +673,128 @@
     dom.swatchStage.classList.add('is-revealed');
     setScreen('reveal');
     updateProgressDots();
-    applyTargetSwatchStyle();
-    syncPickerVisuals();
-    playRevealSound(evalRes.tier, failedEndless);
-    Bridge.vibrate(failedEndless ? 'heavy' : 'medium');
+    if (round.options) {
+      Array.prototype.forEach.call(dom.differenceBoard.children, function (card, i) {
+        card.disabled = true;
+        if (i === round.answer) {
+          card.classList.add('is-answer');
+          card.lastElementChild.textContent += ' · 正解';
+        } else if (i === choice) {
+          card.classList.add('is-wrong');
+          card.lastElementChild.textContent += ' · 你的选择';
+        }
+      });
+    } else {
+      applyTargetSwatchStyle();
+      syncPickerVisuals();
+    }
+    playRevealSound(evalRes.tier, failedEndless && !shielded);
+    Bridge.vibrate(failedEndless && !shielded ? 'heavy' : 'medium');
 
-    dom.revealTier.textContent = failedEndless
-      ? '失手扣心（需 ≥' + passLine + '%）'
-      : evalRes.tier + ' 级色感' + (timedOut ? '（超时交卷）' : '');
+    var passedTitle = isEndless ? endlessPrecisionTitle(evalRes.accuracy) || '已过关' : evalRes.tier + ' 级色感';
+    dom.revealTier.textContent = round.options
+      ? (timedOut ? '辨色超时' : correct ? '辨色正确' : '辨色失手')
+      : failedEndless
+        ? (shielded ? '失手 · 镜片护心' : '失手扣心（需 ≥' + passLine + '%）')
+        : passedTitle + (timedOut ? '（超时交卷）' : '');
     dom.revealTier.className = 'reveal-tier' +
-      (failedEndless || evalRes.tier === 'C' ? ' is-low' : evalRes.tier === 'A' || evalRes.tier === 'B' ? ' is-mid' : '');
+      (failedEndless || (!isEndless && evalRes.tier === 'C') ? ' is-low'
+        : !isEndless && (evalRes.tier === 'A' || evalRes.tier === 'B') ? ' is-mid' : '');
     dom.revealDiag.textContent = evalRes.diagnosis;
-    dom.revealAcc.textContent = evalRes.accuracy.toFixed(1) + '%';
-    dom.revealDe.textContent = 'ΔE ' + evalRes.deltaE.toFixed(1);
-    dom.revealNote.textContent = round.color.note;
+    dom.revealAcc.textContent = round.options ? (correct ? '1 / 1' : '0 / 1') : evalRes.accuracy.toFixed(1) + '%';
+    dom.revealDe.textContent = round.options ? '' : 'ΔE ' + evalRes.deltaE.toFixed(1);
+    dom.revealNote.textContent = round.options ? '' : round.color.note;
+    dom.revealTargetLabel.textContent = round.options ? '异色' : '目标';
     dom.revealTargetHex.textContent = round.color.hex;
-    dom.revealGuessHex.textContent = guessHex;
+    dom.revealGuessHex.textContent = guessHex || '未选';
     dom.revealExtra.textContent = extraMsg;
 
     if (isEndless) {
-      dom.nextRoundBtn.textContent = state.endlessLives <= 0
-        ? '查看极限战绩报告'
-        : '继续冲击第 ' + (state.endlessStage + 1) + ' 关';
+      if (state.endlessLives <= 0) {
+        dom.nextRoundBtn.textContent = '查看极限战绩报告';
+      } else if (failedEndless) {
+        dom.nextRoundBtn.textContent = '换一道同档题';
+      } else if (Palettes.isSegmentEnd(state.endlessCleared)) {
+        dom.nextRoundBtn.textContent = '为下一段选镜片';
+      } else {
+        dom.nextRoundBtn.textContent = '继续冲击第 ' + (state.endlessCleared + 1) + ' 关';
+      }
     } else {
       var isLast = state.roundIndex >= state.rounds.length - 1;
       dom.nextRoundBtn.textContent = isLast ? '查看眼睛身价报告' : '进入第 ' + (state.roundIndex + 2) + ' 关';
     }
   }
 
+  function loadNextEndlessAttempt() {
+    var stage = state.endlessCleared + 1;
+    state.rounds.push(Palettes.buildEndlessRound(stage, state.endlessUsedMap, currentRound()));
+    loadRound(state.rounds.length - 1);
+  }
+
+  function showLensChoice() {
+    var candidates = ['lightness', 'shield', 'time', 'hue'];
+    var cleared = state.endlessCleared;
+    if (cleared >= 6) candidates.push('memory');
+    for (var i = candidates.length - 1; i > 0; i -= 1) {
+      var swap = Math.floor(Math.random() * (i + 1));
+      var lens = candidates[i];
+      candidates[i] = candidates[swap];
+      candidates[swap] = lens;
+    }
+    state.lensOffer = candidates.slice(0, 3);
+    dom.roundCounter.textContent = '累计通过 ' + cleared + ' 关';
+    dom.roundTitle.textContent = '段间休息';
+    var segmentStart = cleared - 1;
+    var recent = state.records.filter(function (record) { return record.spec.index >= segmentStart; });
+    var scores = skillScores(recent);
+    var weakest = weakestSkill(scores);
+    var skillLabel = Palettes.SKILLS[weakest];
+    var skillScore = Palettes.formatSkillScore(weakest, scores[weakest], recent);
+    var recap = Object.keys(scores).length > 1
+      ? '上一段得分最低的是' + skillLabel + '（' + skillScore + '）。'
+      : '上一段' + skillLabel + '得分 ' + skillScore + '。';
+    dom.lensContext.textContent = '下一段为第 ' + (cleared + 1) + '–' + (cleared + 2) + ' 关。' + recap;
+    dom.lensOptions.replaceChildren();
+    state.lensOffer.forEach(function (id) {
+      var button = document.createElement('button');
+      button.type = 'button';
+      button.className = 'lens-option';
+      button.setAttribute('data-lens', id);
+      var title = document.createElement('strong');
+      title.textContent = LENSES[id].title;
+      var description = document.createElement('span');
+      description.textContent = LENSES[id].description;
+      button.append(title, description);
+      dom.lensOptions.appendChild(button);
+    });
+    setScreen('lens');
+    dom.lensTitle.focus();
+  }
+
   function showFinalResult() {
     stopTimer();
     Bridge.setKeepScreenOn(false);
 
-    var sum = 0;
-    var best = 0;
-    for (var i = 0; i < state.records.length; i += 1) {
-      var acc = state.records[i].eval.accuracy;
-      sum += acc;
-      if (acc > best) best = acc;
-    }
-    var rawAvg = state.records.length ? sum / state.records.length : 0;
     var isEndless = state.mode === 'endless';
-    var penalty = !isEndless && state.lifelineUsed ? 2.0 : 0;
-    var finalScore = Math.max(0, Math.round((rawAvg - penalty) * 10) / 10);
+    var scores = skillScores(state.records);
+    var tuning = state.records.filter(function (rec) { return !rec.options; });
+    var tuningAvg = tuning.reduce(function (sum, rec) { return sum + rec.eval.accuracy; }, 0) / tuning.length;
+    var best = tuning.reduce(function (max, rec) { return Math.max(max, rec.eval.accuracy); }, 0);
+    // A single right-or-wrong question contributes 10% of the five-round score.
+    var finalScore = Math.round((isEndless ? tuningAvg : tuningAvg * 0.9 + scores.difference * 0.1) * 10) / 10;
 
     var valuation = isEndless
-      ? Palettes.getEndlessValuation(state.endlessCleared, rawAvg)
+      ? Palettes.getEndlessValuation(state.endlessCleared)
       : Palettes.getValuation(finalScore);
+    var precisionTitle = isEndless ? endlessPrecisionTitle(best) : '';
     var biasText = Palettes.buildBiasProfile(state.records);
-    var today = CMath.getTodayLabel();
+    var today = CMath.getTodayLabel(state.dailySeed);
 
     var modeLine = state.mode === 'daily'
       ? '今日同题 PK · ' + today
       : isEndless
-        ? '极限无尽 · 连闯 ' + state.endlessCleared + ' 关'
-        : '随机刷题模式';
+        ? '极限无尽 · 累计通过 ' + state.endlessCleared + ' 关'
+        : '随机练习' + (state.practiceFocus ? ' · ' + Palettes.SKILLS[state.practiceFocus] : '');
 
     // Update persistent stats via XHS Storage
     state.savedStats.examsDone += 1;
@@ -573,11 +803,13 @@
         state.savedStats.endlessBest = state.endlessCleared;
       }
     } else {
-      if (finalScore > state.savedStats.bestExamScore) {
+      state.savedStats.practiceScores = scores;
+      if (state.mode === 'daily' && finalScore > state.savedStats.bestExamScore) {
         state.savedStats.bestExamScore = finalScore;
       }
       if (state.mode === 'daily') {
-        if (state.savedStats.dailyDate !== today || finalScore > state.savedStats.dailyBest) {
+        if (state.savedStats.dailyDate !== today || state.savedStats.dailyRules !== DAILY_RULES_VERSION || finalScore > state.savedStats.dailyBest) {
+          state.savedStats.dailyRules = DAILY_RULES_VERSION;
           state.savedStats.dailyDate = today;
           state.savedStats.dailyBest = finalScore;
         }
@@ -588,17 +820,22 @@
     var report = {
       mode: state.mode,
       modeLine: modeLine,
+      dailySeed: state.dailySeed,
+      skillScores: scores,
       price: valuation.price,
       rank: valuation.rank,
-      summary: valuation.summary,
+      summary: precisionTitle
+        ? '本局最高调色精准度 ' + best.toFixed(1) + '%，获得「' + precisionTitle + '」。'
+        : valuation.summary,
       finalScore: finalScore,
-      cleared: state.endlessCleared,
-      metric1Label: isEndless ? '成功闯关' : '综合精准度',
+      cleared: isEndless ? state.endlessCleared : 0,
+      metric1Label: isEndless ? '累计通过' : '综合精准度',
       metric1Val: isEndless ? state.endlessCleared + ' 关' : finalScore.toFixed(1) + '%',
-      metric2Label: isEndless ? '平均精准度' : '最佳单关',
-      metric2Val: isEndless ? rawAvg.toFixed(1) + '%' : best.toFixed(1) + '%',
-      metric3Label: isEndless ? '最高连击' : (state.lifelineUsed ? '锦囊消耗' : '最高连击'),
-      metric3Val: !isEndless && state.lifelineUsed ? '已用 -2%' : state.maxStreak + ' 连中',
+      metric2Label: isEndless ? '平均调色精准度' : '最佳调色',
+      metric2Val: isEndless ? tuningAvg.toFixed(1) + '%' : best.toFixed(1) + '%',
+      metric3Label: state.hintSeconds ? '锦囊耗时' : isEndless ? '最长连过' : '最高连击',
+      metric3Val: state.hintSeconds ? state.hintSeconds + ' 秒' :
+        state.maxStreak + (isEndless ? ' 关' : ' 连中'),
       biasText: biasText,
       records: state.records.slice()
     };
@@ -620,24 +857,44 @@
     dom.m3Val.textContent = report.metric3Val;
     dom.resultBias.textContent = report.biasText;
 
+    dom.scoreFormula.classList.toggle('is-hidden', isEndless);
+    dom.resultSkills.replaceChildren();
+    Object.keys(Palettes.SKILLS).forEach(function (skill) {
+      var group = document.createElement('div');
+      var label = document.createElement('dt');
+      var value = document.createElement('dd');
+      label.textContent = Palettes.SKILLS[skill];
+      value.textContent = Palettes.formatSkillScore(skill, scores[skill], state.records);
+      group.append(label, value);
+      dom.resultSkills.appendChild(group);
+    });
+    var weak = weakestSkill(scores);
+    dom.practiceWeakBtn.classList.toggle('is-hidden', !weak);
+    dom.practiceWeakBtn.textContent = weak ? '练习' + Palettes.SKILLS[weak] : '';
+
     var html = '';
     for (var j = 0; j < state.records.length; j += 1) {
       var rec = state.records[j];
+      var detail = rec.options ? rec.eval.diagnosis : rec.spec.title + ' · ' + rec.eval.diagnosis;
+      if (isEndless && !rec.options) detail = (rec.passed ? '通过' : '失手') + ' · ' + detail;
+      var score = rec.options ? (rec.eval.accuracy === 100 ? '正确' : rec.timedOut ? '超时' : '选错') : rec.eval.accuracy.toFixed(1) + '%';
+      var pairTitle = rec.options ? '左异色 / 右所选' : '左目标色 / 右你的调色';
       html +=
         '<div class="strip-row">' +
-        '<div class="strip-pair" title="左目标色 / 右你的调色">' +
+        '<div class="strip-pair" title="' + pairTitle + '">' +
         '<span class="strip-half" style="background-color:' + rec.color.hex + ';"></span>' +
-        '<span class="strip-half" style="background-color:' + rec.guessHex + ';"></span>' +
+        '<span class="strip-half" style="background-color:' + (rec.guessHex || 'transparent') + ';"></span>' +
         '</div>' +
         '<div class="strip-info">' +
         '<div class="strip-name">' + rec.spec.index + '. ' + rec.color.name + '</div>' +
-        '<div class="strip-sub">' + rec.spec.title + ' · ' + rec.eval.diagnosis + '</div>' +
+        '<div class="strip-sub">' + detail + '</div>' +
         '</div>' +
-        '<div class="strip-score tabular">' + rec.eval.accuracy.toFixed(1) + '%</div>' +
+        '<div class="strip-score tabular">' + score + '</div>' +
         '</div>';
     }
     dom.resultStrips.innerHTML = html;
     setScreen('result');
+    dom.screenResult.scrollTop = 0;
 
     // Submit score to XHS Leaderboard for Daily PK (board 1) or Endless (board 2)
     syncResultLeaderboard(report);
@@ -681,15 +938,25 @@
       return;
     }
 
+    if (report.mode === 'daily' && report.dailySeed !== CMath.getTodaySeed()) {
+      dom.resultRankStrip.classList.add('is-hidden');
+      showToast('本卷已跨日，成绩已保存');
+      return;
+    }
+
     var score = board === 2 ? report.cleared : report.finalScore;
     var boardTitle = board === 2 ? '极限无尽榜' : '今日同题榜';
     dom.resultRankStrip.setAttribute('data-board', String(board));
     dom.resultRankText.textContent = boardTitle + ' · 正在同步名次…';
     dom.resultRankStrip.classList.remove('is-hidden');
 
-    var submitRes = await Bridge.submitLeaderboardScore(board, score);
+    var submitRes = await Bridge.submitLeaderboardScore(board, score, report.dailySeed);
+    if (state.currentReport !== report || state.screen !== 'result') return;
     if (!submitRes.ok) {
-      if (submitRes.reason === 'unauthorized' || submitRes.reason === 'disabled' || submitRes.reason === 'unsupported') {
+      if (submitRes.reason === 'expired_daily') {
+        dom.resultRankStrip.classList.add('is-hidden');
+        showToast('本卷已跨日，成绩已保存');
+      } else if (submitRes.reason === 'unauthorized' || submitRes.reason === 'disabled' || submitRes.reason === 'unsupported') {
         hideLeaderboardEntries();
       } else {
         dom.resultRankText.textContent = boardTitle + ' · 点击查看全网排名';
@@ -698,6 +965,7 @@
     }
 
     var boardRes = await Bridge.fetchLeaderboard(board, 'day', { force: false });
+    if (state.currentReport !== report || state.screen !== 'result') return;
     if (!boardRes.ok) {
       if (boardRes.reason === 'unauthorized') {
         hideLeaderboardEntries();
@@ -719,6 +987,8 @@
     dom.rankBoard2.classList.toggle('is-selected', state.rankBoard === 2);
     dom.rankBoard2.setAttribute('aria-selected', state.rankBoard === 2 ? 'true' : 'false');
 
+    dom.rankPeriodTabs.classList.toggle('is-hidden', state.rankBoard === 1);
+    dom.rankEndlessRule.classList.toggle('is-hidden', state.rankBoard !== 2);
     var pBtns = dom.rankPeriodTabs.querySelectorAll('.period-btn');
     for (var i = 0; i < pBtns.length; i += 1) {
       var active = pBtns[i].getAttribute('data-period') === state.rankPeriod;
@@ -803,7 +1073,7 @@
   function openRankModal(board, period) {
     if (!state.rankAvailable) return;
     if (board === 1 || board === 2) state.rankBoard = board;
-    if (period) state.rankPeriod = period;
+    if (period || state.rankBoard === 1) state.rankPeriod = state.rankBoard === 1 ? 'day' : period;
     dom.rankModal.classList.remove('is-hidden');
     loadLeaderboardView(false);
   }
@@ -819,24 +1089,31 @@
 
     state.mode = mode || state.mode;
     state.records = [];
-    state.lifelineUsed = false;
+    state.currentReport = null;
+    state.dailySeed = state.mode === 'daily' ? CMath.getTodaySeed() : 0;
+    state.practiceFocus = state.mode === 'random' ? getPracticeFocus() : '';
+    state.hintSeconds = 0;
+    state.lens = '';
+    state.lensOffer = [];
     state.streak = 0;
     state.maxStreak = 0;
 
     if (state.mode === 'endless') {
-      state.endlessStage = 1;
       state.endlessCleared = 0;
       state.endlessLives = 3;
       state.endlessUsedMap = {};
       state.rounds = [Palettes.buildEndlessRound(1, state.endlessUsedMap)];
       loadRound(0);
     } else {
-      state.rounds = Palettes.buildExam(state.mode);
+      state.rounds = Palettes.buildExam(
+        state.mode, state.dailySeed, state.practiceFocus, state.savedStats.practiceScores.difference
+      );
       loadRound(0);
     }
   }
 
   function updateSvFromPointer(clientX, clientY) {
+    if (state.screen !== 'play' || state.isObserving || global.performance.now() >= state.roundDeadline) return;
     var rect = dom.svCanvas.getBoundingClientRect();
     if (!rect.width || !rect.height) return;
     var x = CMath.clamp(clientX - rect.left, 0, rect.width);
@@ -847,6 +1124,7 @@
   }
 
   function updateHueFromPointer(clientX) {
+    if (state.screen !== 'play' || state.isObserving || global.performance.now() >= state.roundDeadline) return;
     var rect = dom.hueTrack.getBoundingClientRect();
     if (!rect.width) return;
     var x = CMath.clamp(clientX - rect.left, 0, rect.width);
@@ -885,6 +1163,8 @@
       updateStartModeCopy();
     });
 
+    dom.practiceFocus.addEventListener('change', updateStartModeCopy);
+
     dom.startBtn.addEventListener('click', function () {
       startExam(state.mode);
     });
@@ -897,7 +1177,7 @@
 
     // 2D SV Canvas drag + floating magnifier loupe
     dom.svCanvas.addEventListener('pointerdown', function (e) {
-      if (state.screen !== 'play') return;
+      if (state.screen !== 'play' || state.isObserving) return;
       ensureAudio();
       state.draggingSv = true;
       dom.svLoupe.classList.remove('is-hidden');
@@ -924,14 +1204,14 @@
     global.addEventListener('pointercancel', endDrag);
 
     dom.hueTrack.addEventListener('pointerdown', function (e) {
-      if (state.screen !== 'play') return;
+      if (state.screen !== 'play' || state.isObserving) return;
       ensureAudio();
       state.draggingHue = true;
       updateHueFromPointer(e.clientX);
     });
 
     dom.hueMinus.addEventListener('click', function () {
-      if (state.screen !== 'play') return;
+      if (state.screen !== 'play' || state.isObserving || global.performance.now() >= state.roundDeadline) return;
       state.hue = (state.hue - 2 + 360) % 360;
       renderSvCanvas();
       syncPickerVisuals();
@@ -939,38 +1219,33 @@
     });
 
     dom.huePlus.addEventListener('click', function () {
-      if (state.screen !== 'play') return;
+      if (state.screen !== 'play' || state.isObserving || global.performance.now() >= state.roundDeadline) return;
       state.hue = (state.hue + 2) % 360;
       renderSvCanvas();
       syncPickerVisuals();
       Bridge.vibrate('light');
     });
 
-    dom.lifelineBtn.addEventListener('click', function () {
-      if (state.screen !== 'play' || state.lifelineUsed) return;
-      var round = currentRound();
-      if (!round) return;
-      state.lifelineUsed = true;
-      state.lifelineUsedThisRound = true;
-      playTone(520, 0.1, 'triangle', 0.08);
-      Bridge.vibrate('medium');
+    dom.hintActions.addEventListener('click', function (e) {
+      var button = e.target.closest('[data-hint]');
+      if (button) useHint(button.getAttribute('data-hint'));
+    });
 
-      if (round.spec.illusion && !state.illusionCleared) {
-        state.illusionCleared = true;
-        applyTargetSwatchStyle();
-      } else if (round.spec.memorySec > 0 && state.isVeiled) {
-        state.isVeiled = false;
-        state.memoryTotal = 1.5;
-        state.memoryLeft = 1.5;
-        applyTargetSwatchStyle();
-        peekTimeout = global.setTimeout(function () {
-          if (state.screen === 'play') {
-            state.isVeiled = true;
-            applyTargetSwatchStyle();
-          }
-        }, 1500);
+    dom.differenceBoard.addEventListener('click', function (e) {
+      var card = e.target.closest('[data-choice]');
+      if (card && state.screen === 'play' && currentRound().options) {
+        submitRound(false, Number(card.getAttribute('data-choice')));
       }
-      updateLifelineButton();
+    });
+
+    dom.lensOptions.addEventListener('click', function (e) {
+      var button = e.target.closest('[data-lens]');
+      if (!button || state.screen !== 'lens' || state.mode !== 'endless') return;
+      var lens = button.getAttribute('data-lens');
+      if (state.lensOffer.indexOf(lens) < 0) return;
+      state.lens = lens;
+      state.lensOffer = [];
+      loadNextEndlessAttempt();
     });
 
     dom.submitBtn.addEventListener('click', function () {
@@ -978,14 +1253,14 @@
     });
 
     dom.nextRoundBtn.addEventListener('click', function () {
+      if (state.screen !== 'reveal') return;
       if (state.mode === 'endless') {
         if (state.endlessLives <= 0) {
           showFinalResult();
+        } else if (state.records[state.roundIndex].passed && Palettes.isSegmentEnd(state.endlessCleared)) {
+          showLensChoice();
         } else {
-          state.endlessStage += 1;
-          var nextEndless = Palettes.buildEndlessRound(state.endlessStage, state.endlessUsedMap);
-          state.rounds.push(nextEndless);
-          loadRound(state.rounds.length - 1);
+          loadNextEndlessAttempt();
         }
       } else if (state.roundIndex >= state.rounds.length - 1) {
         showFinalResult();
@@ -1012,6 +1287,7 @@
     dom.rankBoard1.addEventListener('click', function () {
       if (state.rankBoard === 1) return;
       state.rankBoard = 1;
+      state.rankPeriod = 'day';
       loadLeaderboardView(false);
     });
 
@@ -1051,7 +1327,7 @@
       var content =
         '在《你的眼睛值几万》' + r.modeLine + '里拿到「' + r.rank + '」（' +
         r.metric1Label + ' ' + r.metric1Val + '）。\n色偏诊断：' + r.biasText +
-        '\n不服来测，评论区晒出你的精准度！';
+        (r.mode === 'endless' ? '\n来试试你能累计通过多少关！' : '\n不服来测，评论区晒出你的精准度！');
       var res = await Bridge.postNoteWithPoster(state.posterDataUrl, title, content);
       showToast(res.message);
       if (res.showPreview) openPosterModal();
@@ -1084,7 +1360,13 @@
     });
 
     dom.retryBtn.addEventListener('click', function () {
-      startExam(state.mode === 'daily' ? 'random' : state.mode);
+      startExam(state.mode);
+    });
+
+    dom.practiceWeakBtn.addEventListener('click', function () {
+      if (!state.currentReport) return;
+      dom.practiceFocus.value = weakestSkill(state.currentReport.skillScores) || 'auto';
+      startExam('random');
     });
 
     dom.backHomeBtn.addEventListener('click', function () {
@@ -1099,18 +1381,14 @@
       if (h > 0) {
         document.documentElement.style.setProperty('--app-height', h + 'px');
       }
-      if (state.screen === 'play') {
+      if (state.screen === 'play' && !currentRound().options) {
         renderSvCanvas();
         syncPickerVisuals();
       }
     });
 
     document.addEventListener('visibilitychange', function () {
-      if (document.hidden) {
-        stopTimer();
-      } else if (state.screen === 'play' && state.timeLeft > 0) {
-        startRoundTimer();
-      }
+      if (!document.hidden && state.screen === 'play') updateRoundClock(global.performance.now());
     });
   }
 
@@ -1125,6 +1403,8 @@
     dom.screenResult = byId('screen-result');
     dom.openRankHomeBtn = byId('open-rank-home-btn');
     dom.swatchFan = byId('swatch-fan');
+    dom.practiceOptions = byId('practice-options');
+    dom.practiceFocus = byId('practice-focus');
     dom.modeDaily = byId('mode-daily');
     dom.modeRandom = byId('mode-random');
     dom.modeEndless = byId('mode-endless');
@@ -1141,6 +1421,10 @@
     dom.roundTitle = byId('round-title');
     dom.streakText = byId('streak-text');
     dom.livesText = byId('lives-text');
+    dom.timerRail = byId('timer-bar-fill').parentElement;
+    dom.roundBanner = byId('round-rule').parentElement;
+    dom.timerDisplay = byId('timer-display');
+    dom.timerPhase = byId('timer-phase');
     dom.timerText = byId('timer-text');
     dom.timerBarFill = byId('timer-bar-fill');
     dom.muteBtn = byId('mute-btn');
@@ -1167,7 +1451,18 @@
     dom.hueThumb = byId('hue-thumb');
     dom.hueMinus = byId('hue-minus');
     dom.huePlus = byId('hue-plus');
-    dom.lifelineBtn = byId('lifeline-btn');
+    dom.hintActions = byId('hint-actions');
+    dom.hintButtons = {
+      lightness: byId('hint-lightness'),
+      illusion: byId('hint-illusion'),
+      peek: byId('hint-peek')
+    };
+    dom.hintFeedback = byId('hint-feedback');
+    dom.differenceBoard = byId('difference-board');
+    dom.lensPanel = byId('lens-panel');
+    dom.lensTitle = byId('lens-title');
+    dom.lensContext = byId('lens-context');
+    dom.lensOptions = byId('lens-options');
     dom.submitBtn = byId('submit-btn');
 
     dom.revealWrap = byId('reveal-wrap');
@@ -1176,6 +1471,7 @@
     dom.revealAcc = byId('reveal-acc');
     dom.revealDe = byId('reveal-de');
     dom.revealNote = byId('reveal-note');
+    dom.revealTargetLabel = byId('reveal-target-label');
     dom.revealTargetHex = byId('reveal-target-hex');
     dom.revealGuessHex = byId('reveal-guess-hex');
     dom.revealExtra = byId('reveal-extra');
@@ -1192,6 +1488,9 @@
     dom.m2Val = byId('m2-val');
     dom.m3Label = byId('m3-label');
     dom.m3Val = byId('m3-val');
+    dom.resultSkills = byId('result-skills');
+    dom.scoreFormula = byId('score-formula');
+    dom.practiceWeakBtn = byId('practice-weak-btn');
     dom.resultBias = byId('result-bias');
     dom.resultRankStrip = byId('result-rank-strip');
     dom.resultRankText = byId('result-rank-text');
@@ -1213,6 +1512,7 @@
     dom.rankPreviewNote = byId('rank-preview-note');
     dom.rankBoard1 = byId('rank-board-1');
     dom.rankBoard2 = byId('rank-board-2');
+    dom.rankEndlessRule = byId('rank-endless-rule');
     dom.rankPeriodTabs = dom.rankModal.querySelector('.rank-period-tabs');
     dom.rankMyPos = byId('rank-my-pos');
     dom.rankMyScore = byId('rank-my-score');
@@ -1222,18 +1522,15 @@
     dom.rankList = byId('rank-list');
     dom.toast = byId('toast');
 
-    if (dom.startupStatus) {
-      dom.startupStatus.classList.add('is-hidden');
-    }
-    dom.startBtn.disabled = false;
-
     bindEvents();
     updateStartModeCopy();
     setScreen('start');
 
     await Bridge.applyWindowInsets();
     state.savedStats = await Bridge.loadRecords();
-    updatePersonalRecordBanner();
+    updateStartModeCopy();
+    dom.startupStatus.classList.add('is-hidden');
+    dom.startBtn.disabled = false;
 
     var rankAvail = await Bridge.getLeaderboardAvailability();
     state.rankAvailable = Boolean(rankAvail && rankAvail.available);

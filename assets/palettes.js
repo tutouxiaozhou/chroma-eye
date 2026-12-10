@@ -81,13 +81,10 @@
     },
     {
       index: 2,
-      title: '东方微差',
-      mechanic: 'no_numbers',
+      title: '近似色找不同',
+      mechanic: 'difference',
       timeLimit: 16,
-      hideReadout: true,
-      illusion: false,
-      memorySec: 0,
-      ruleText: '低饱和微差色 · 已隐藏色值参考，全靠肉眼校准'
+      ruleText: '四块色卡中有三块同色，找出颜色不同的一块。'
     },
     {
       index: 3,
@@ -121,104 +118,201 @@
     }
   ];
 
-  function pickDistinct(pool, usedHexMap, rng) {
+  function pickDistinct(pool, usedHexMap, rng, previousHex) {
     var candidates = [];
     for (var i = 0; i < pool.length; i += 1) {
       if (!usedHexMap[pool[i].hex]) {
         candidates.push(pool[i]);
       }
     }
-    var src = candidates.length > 0 ? candidates : pool;
+    var src = candidates.length > 0 ? candidates : pool.filter(function (color) {
+      return color.hex !== previousHex;
+    });
     var chosen = src[Math.floor(rng() * src.length)];
     usedHexMap[chosen.hex] = true;
     return chosen;
   }
 
-  function buildExam(mode) {
-    var rng = mode === 'daily'
-      ? Chroma.Math.createSeededRng(Chroma.Math.getTodaySeed())
-      : Math.random;
+  var SKILLS = { match: '调色力', difference: '辨色力', memory: '记忆力' };
 
-    var used = {};
-    var c1 = pickDistinct(POOL_LIPSTICK, used, rng);
-    var c2 = pickDistinct(POOL_ORIENTAL, used, rng);
-    var c3 = pickDistinct(POOL_ILLUSION, used, rng);
-    var c4 = pickDistinct(POOL_LIPSTICK.concat(POOL_ORIENTAL), used, rng);
-    var c5 = pickDistinct(POOL_MASTER, used, rng);
-    var colors = [c1, c2, c3, c4, c5];
-
-    var rounds = [];
-    for (var i = 0; i < ROUND_SPECS.length; i += 1) {
-      rounds.push({
-        spec: ROUND_SPECS[i],
-        color: colors[i]
-      });
-    }
-    return rounds;
+  function getSkill(spec) {
+    return spec.mechanic === 'difference' ? 'difference' : spec.memorySec > 0 ? 'memory' : 'match';
   }
 
-  function buildEndlessRound(stageNum, usedHexMap) {
-    var rng = Math.random;
-    var pool = POOL_LIPSTICK;
-    var title = '极限裸眼';
-    var passThreshold = 82;
-    var timeLimit = 16;
-    var hideReadout = stageNum >= 2;
-    var illusion = false;
-    var memorySec = 0;
-    var ruleText = '达到 82% 以上过关 · 连续 3 次 ≥93% 回复 1 颗心';
+  function formatSkillScore(skill, score, records) {
+    if (typeof score !== 'number') return '尚未测试';
+    if (skill !== 'difference') return score.toFixed(1) + '%';
+    var questions = records.filter(function (rec) { return rec.spec.mechanic === 'difference'; });
+    var correct = questions.filter(function (rec) { return rec.eval.accuracy === 100; });
+    return correct.length + ' / ' + questions.length + ' 题';
+  }
 
-    if (stageNum <= 2) {
-      pool = POOL_LIPSTICK;
-      title = '极速校准';
-      passThreshold = 82;
-      timeLimit = 16;
-      ruleText = '及格线 82% · 保持手感，连中 3 次 ≥93% 可回血';
-    } else if (stageNum <= 4) {
-      pool = POOL_ORIENTAL;
-      title = '微差考场';
-      passThreshold = 84;
-      timeLimit = 15;
-      ruleText = '及格线 84% · 低饱和东方色，已隐藏色值';
-    } else if (stageNum <= 6) {
-      pool = POOL_ILLUSION;
-      title = '错觉围城';
-      passThreshold = 86;
-      timeLimit = 14;
-      illusion = true;
-      ruleText = '及格线 86% · 强反差错觉外框生效中';
-    } else if (stageNum <= 8) {
-      pool = POOL_ORIENTAL.concat(POOL_MASTER);
-      title = '残像盲调';
-      passThreshold = 87;
-      timeLimit = 14;
-      memorySec = 3.0;
-      ruleText = '及格线 87% · 目标色仅亮 3.0 秒后盖牌';
-    } else {
-      pool = POOL_MASTER.concat(POOL_ILLUSION);
-      title = '魔鬼终局';
-      passThreshold = Math.min(91, 88 + Math.floor((stageNum - 9) / 2));
-      timeLimit = Math.max(11, 14 - Math.floor((stageNum - 9) / 2));
-      illusion = true;
-      memorySec = Math.max(2.4, 3.2 - (stageNum - 9) * 0.15);
-      ruleText = '及格线 ' + passThreshold + '% · 错觉 + ' + memorySec.toFixed(1) + ' 秒极限记忆';
+  function initialHue(color, rng) {
+    var math = Chroma.Math;
+    var rgb = math.hexToRgb(color.hex);
+    return (math.rgbToHsv(rgb.r, rgb.g, rgb.b).h + 115 + Math.floor(rng() * 90)) % 360;
+  }
+
+  function buildDifference(spec, base, rng, difficulty) {
+    var math = Chroma.Math;
+    var rgb = math.hexToRgb(base.hex);
+    var hsv = math.rgbToHsv(rgb.r, rgb.g, rgb.b);
+    var low = difficulty === 'easy' ? 5.5 : difficulty === 'hard' ? 3 : 4;
+    var high = low + 1.4;
+    var oddHex = base.hex;
+    for (var i = 0; i < 80; i += 1) {
+      var candidate = math.hsvToRgb(
+        (hsv.h + 348 + rng() * 24) % 360,
+        math.clamp(hsv.s + (rng() - 0.5) * 18, 0, 100),
+        math.clamp(hsv.v + (rng() - 0.5) * 18, 0, 100)
+      );
+      var distance = math.evaluateColorMatch(base.hex, candidate).deltaE;
+      if (distance >= low && distance <= high) {
+        oddHex = math.rgbToHex(candidate.r, candidate.g, candidate.b);
+        break;
+      }
     }
 
-    var color = pickDistinct(pool, usedHexMap, rng);
+    if (oddHex === base.hex) {
+      // Guarantee an odd swatch even if the random candidates all miss the target range.
+      var closestDistance = Infinity;
+      for (var step = -25; step <= 25; step += 1) {
+        var value = math.clamp(hsv.v + step, 0, 100);
+        var fallback = math.hsvToRgb(hsv.h, hsv.s, value);
+        var delta = math.evaluateColorMatch(base.hex, fallback).deltaE;
+        var error = Math.abs(delta - (low + high) / 2);
+        if (delta > 0 && error < closestDistance) {
+          closestDistance = error;
+          oddHex = math.rgbToHex(fallback.r, fallback.g, fallback.b);
+        }
+      }
+    }
+
+    var answer = Math.floor(rng() * 4);
+    var options = [base.hex, base.hex, base.hex, base.hex];
+    options[answer] = oddHex;
     return {
-      spec: {
-        index: stageNum,
-        title: title,
-        mechanic: 'endless',
-        timeLimit: timeLimit,
-        hideReadout: hideReadout,
-        illusion: illusion,
-        memorySec: memorySec,
-        passThreshold: passThreshold,
-        ruleText: ruleText
-      },
-      color: color
+      spec: spec,
+      color: Object.assign({}, base, { hex: oddHex, name: spec.title, tag: '辨色' }),
+      options: options,
+      baseHex: base.hex,
+      answer: answer
     };
+  }
+
+  function buildExam(mode, dailySeed, focus, lastDifference) {
+    var daily = mode === 'daily';
+    var rng = daily ? Chroma.Math.createSeededRng(dailySeed || Chroma.Math.getTodaySeed()) : Math.random;
+    var used = {};
+    var specs = ROUND_SPECS.slice();
+    var pools = [POOL_LIPSTICK, POOL_ORIENTAL, POOL_ILLUSION, POOL_LIPSTICK.concat(POOL_ORIENTAL), POOL_MASTER];
+    function replaceSpec(index, spec, overrides) {
+      specs[index - 1] = Object.assign({}, spec, overrides, { index: index });
+    }
+
+    if (!daily && focus === 'match') {
+      replaceSpec(4, ROUND_SPECS[0], {
+        title: '低饱和微调', hideReadout: true,
+        ruleText: '观察目标色，微调低饱和色的明暗与饱和度。'
+      });
+      pools[3] = POOL_ORIENTAL;
+    } else if (!daily && focus === 'memory') {
+      replaceSpec(3, ROUND_SPECS[3], {
+        title: '记忆热身', memorySec: 5, timeLimit: 18,
+        ruleText: '先记住目标的颜色，5 秒后盖牌。'
+      });
+      pools[2] = POOL_LIPSTICK;
+    } else if (!daily && focus === 'difference') {
+      replaceSpec(2, ROUND_SPECS[1], { timeLimit: 20 });
+      replaceSpec(3, ROUND_SPECS[0], {
+        title: '近似色校准', hideReadout: true,
+        ruleText: '对照两块色卡，留意近似色之间细小的明暗和色相变化。'
+      });
+      pools[2] = POOL_ORIENTAL;
+    }
+
+    return specs.map(function (spec, i) {
+      var color = pickDistinct(pools[i], used, rng);
+      if (spec.mechanic === 'difference') {
+        var difficulty = daily ? 'normal'
+          : focus === 'difference' && lastDifference === 100 ? 'hard' : 'easy';
+        return buildDifference(spec, color, rng, difficulty);
+      }
+      return {
+        spec: spec,
+        color: color,
+        initialHue: initialHue(color, rng)
+      };
+    });
+  }
+
+  function isSegmentEnd(stage) {
+    return stage % 2 === 0;
+  }
+
+  // PLACEHOLDER: tune these pass lines after testing early, middle and late survival.
+  var ENDLESS_DIFFICULTY = [
+    { from: 21, pass: 85, seconds: 11 },
+    { from: 19, pass: 84, seconds: 11 },
+    { from: 18, pass: 84, seconds: 12 },
+    { from: 17, pass: 83, seconds: 12 },
+    { from: 16, pass: 83, seconds: 13 },
+    { from: 14, pass: 82, seconds: 13 },
+    { from: 13, pass: 82, seconds: 14 },
+    { from: 12, pass: 80, seconds: 14 },
+    { from: 11, pass: 80, seconds: 15 },
+    { from: 8, pass: 78, seconds: 15 },
+    { from: 3, pass: 74, seconds: 15 },
+    { from: 1, pass: 68, seconds: 16 }
+  ];
+  var ENDLESS_LATE_COLORS = POOL_MASTER.concat(POOL_ILLUSION, POOL_ORIENTAL);
+
+  function buildEndlessRound(stageNum, usedHexMap, previousRound) {
+    var rng = Math.random;
+    var pool = stageNum <= 2 ? POOL_LIPSTICK : stageNum <= 10 ? POOL_ORIENTAL : ENDLESS_LATE_COLORS;
+    var previousHex = previousRound && (previousRound.baseHex || previousRound.color.hex);
+    var color = pickDistinct(pool, usedHexMap, rng, previousHex);
+    var difficulty = ENDLESS_DIFFICULTY.find(function (tier) { return stageNum >= tier.from; });
+    var spec = {
+      index: stageNum,
+      title: '极速校准',
+      mechanic: 'endless',
+      timeLimit: difficulty.seconds,
+      hideReadout: stageNum >= 2,
+      illusion: false,
+      memorySec: 0,
+      passThreshold: difficulty.pass,
+      ruleText: '及格线 ' + difficulty.pass + '%'
+    };
+
+    if (stageNum % 5 === 0) {
+      spec.title = ROUND_SPECS[1].title;
+      spec.mechanic = 'difference';
+      spec.ruleText = ROUND_SPECS[1].ruleText;
+      return buildDifference(spec, color, rng, stageNum >= 10 ? 'hard' : 'normal');
+    }
+
+    if (stageNum >= 9) {
+      spec.title = stageNum >= 23 ? '高压续航' : '双重干扰';
+      spec.illusion = true;
+      spec.memorySec = stageNum >= 23 ? 2.4 : stageNum === 22 ? 2.7 : 3;
+      spec.ruleText += ' · 记忆盲调，错觉外框生效';
+    } else if (stageNum >= 7) {
+      spec.title = '残像盲调';
+      spec.memorySec = 3;
+      spec.ruleText += ' · 凭记忆调回目标色';
+    } else if (stageNum === 6) {
+      spec.title = '错觉围城';
+      spec.illusion = true;
+      spec.ruleText += ' · 专注中间色块，留意外框干扰';
+    } else if (stageNum >= 3) {
+      spec.title = '微差考场';
+      spec.ruleText += ' · 对照目标色，微调细小色差';
+    } else {
+      spec.ruleText += ' · 每连续通过 3 关可回复 1 心';
+    }
+
+    return { spec: spec, color: color, initialHue: initialHue(color, rng) };
   }
 
   function getValuation(finalScore) {
@@ -257,26 +351,26 @@
     };
   }
 
-  function getEndlessValuation(clearedCount, avgScore) {
+  function getEndlessValuation(clearedCount) {
     if (clearedCount >= 12) {
       return {
         price: '¥256,000',
         rank: 'EX · 视觉魔鬼终结者',
-        summary: '在高压错觉与盲调下连闯 ' + clearedCount + ' 关，已经不是普通人类的色感。'
+        summary: '错觉和盲调都扛住了，开始比谁能在高压下调得更稳。'
       };
     }
     if (clearedCount >= 8) {
       return {
         price: '¥88,000',
         rank: 'SSS · 无尽猎色师',
-        summary: '连闯 ' + clearedCount + ' 关且均分 ' + avgScore.toFixed(1) + '%，评论区很难找到对手。'
+        summary: '撑过了错觉和盲调，下一步是稳住两种干扰同时出现的关卡。'
       };
     }
     if (clearedCount >= 5) {
       return {
         price: '¥28,800',
         rank: 'S · 稳定控色手',
-        summary: '闯过错觉围城拿到 ' + clearedCount + ' 连胜，再稳一点就能冲进魔鬼终局。'
+        summary: '已经摸到错觉关的门槛，再稳一点就能走进盲调区。'
       };
     }
     if (clearedCount >= 2) {
@@ -297,12 +391,15 @@
     var sumL = 0;
     var sumC = 0;
     var sumW = 0;
+    var n = 0;
     for (var i = 0; i < records.length; i += 1) {
+      if (!records[i].eval.bias) continue;
+      n += 1;
       sumL += records[i].eval.bias.dL;
       sumC += records[i].eval.bias.dC;
       sumW += records[i].eval.bias.warm;
     }
-    var n = Math.max(1, records.length);
+    if (!n) return '尚无调色记录';
     var avgL = sumL / n;
     var avgC = sumC / n;
     var avgW = sumW / n;
@@ -325,6 +422,10 @@
 
   Chroma.Palettes = {
     ALL_COLORS: ALL_COLORS,
+    SKILLS: SKILLS,
+    getSkill: getSkill,
+    formatSkillScore: formatSkillScore,
+    isSegmentEnd: isSegmentEnd,
     buildExam: buildExam,
     buildEndlessRound: buildEndlessRound,
     getValuation: getValuation,

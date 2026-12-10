@@ -212,15 +212,13 @@
   }
 
   function getTodaySeed() {
-    var d = new Date();
-    return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
+    var shanghai = new Date(Date.now() + 8 * 60 * 60 * 1000);
+    return shanghai.getUTCFullYear() * 10000 + (shanghai.getUTCMonth() + 1) * 100 + shanghai.getUTCDate();
   }
 
-  function getTodayLabel() {
-    var d = new Date();
-    var m = String(d.getMonth() + 1).padStart(2, '0');
-    var day = String(d.getDate()).padStart(2, '0');
-    return d.getFullYear() + '.' + m + '.' + day;
+  function getTodayLabel(seed) {
+    var date = String(seed || getTodaySeed());
+    return date.slice(0, 4) + '.' + date.slice(4, 6) + '.' + date.slice(6);
   }
 
   Chroma.Math = {

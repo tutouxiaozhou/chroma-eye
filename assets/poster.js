@@ -36,7 +36,7 @@
 
   function renderAppraisalPoster(report) {
     var w = 750;
-    var h = 1140;
+    var h = 1180;
     var canvas = document.createElement('canvas');
     canvas.width = w;
     canvas.height = h;
@@ -142,13 +142,21 @@
     y += 34;
     c.fillStyle = '#141417';
     c.font = '600 24px ' + fontSans;
-    c.fillText(report.biasText, pad, y);
+    c.fillText(report.biasText, pad, y, innerW);
+
+    y += 32;
+    c.font = '500 20px ' + fontSans;
+    var palettes = Chroma.Palettes;
+    var skillLine = Object.keys(palettes.SKILLS).map(function (skill) {
+      return palettes.SKILLS[skill] + ' ' + palettes.formatSkillScore(skill, report.skillScores[skill], report.records);
+    }).join('  ·  ');
+    c.fillText(skillLine, pad, y, innerW);
 
     // Side-by-side seamless swatch comparison table (up to 5 representative rounds)
     y += 42;
     c.fillStyle = '#6E6E78';
     c.font = '500 20px ' + fontSans;
-    c.fillText('色块拼接实测（左目标色 / 右你的调色）', pad, y);
+    c.fillText('单关实测（左目标或异色 / 右作答）', pad, y);
     y += 22;
 
     var displayRecs = report.records.slice(-5);
@@ -162,7 +170,7 @@
       c.clip();
       c.fillStyle = rec.color.hex;
       c.fillRect(pad, rowY + 6, 66, 54);
-      c.fillStyle = rec.guessHex;
+      c.fillStyle = rec.guessHex || '#DCDAD2';
       c.fillRect(pad + 66, rowY + 6, 66, 54);
       c.restore();
 
@@ -179,13 +187,15 @@
 
       c.fillStyle = '#686872';
       c.font = '400 19px ' + fontSans;
-      c.fillText(rec.spec.title + ' · ' + rec.eval.diagnosis, pad + 152, rowY + 56);
+      var detail = rec.options ? rec.eval.diagnosis : rec.spec.title + ' · ' + rec.eval.diagnosis;
+      c.fillText(detail, pad + 152, rowY + 56, innerW - 245);
 
       // Right accuracy
       c.textAlign = 'right';
       c.fillStyle = rec.eval.accuracy >= 92 ? '#1E8A4C' : rec.eval.accuracy >= 80 ? '#141417' : '#B8332A';
       c.font = '700 28px ' + fontSans;
-      c.fillText(rec.eval.accuracy.toFixed(1) + '%', w - pad, rowY + 42);
+      var score = rec.options ? (rec.eval.accuracy === 100 ? '正确' : rec.timedOut ? '超时' : '选错') : rec.eval.accuracy.toFixed(1) + '%';
+      c.fillText(score, w - pad, rowY + 42);
     }
 
     // Bottom PK callout band
@@ -200,12 +210,13 @@
     c.textAlign = 'left';
     c.fillStyle = '#141417';
     c.font = '700 23px ' + fontSans;
-    c.fillText('你的眼睛值几万？评论区晒图比精准度', pad, footY + 46);
+    var challenge = report.mode === 'endless' ? '你的眼睛值几万？比比谁通过的关更多' : '你的眼睛值几万？评论区晒图比精准度';
+    c.fillText(challenge, pad, footY + 46);
 
     c.textAlign = 'right';
     c.fillStyle = '#6A6A74';
     c.font = '500 20px ' + fontSans;
-    c.fillText('CIE94 感知色差实测', w - pad, footY + 46);
+    c.fillText('调色采用 CIE94 色差', w - pad, footY + 46);
 
     return canvas.toDataURL('image/png');
   }

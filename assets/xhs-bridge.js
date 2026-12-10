@@ -27,6 +27,7 @@
     ]
   };
   var previewMyScores = { 1: null, 2: null };
+  var previewDailySeed = 0;
 
   function getMiniTool() {
     return global.xhs && global.xhs.miniTool ? global.xhs.miniTool : null;
@@ -130,60 +131,61 @@
     }
   }
 
-  async function loadRecords() {
-    var fallback = {
-      examsDone: 0,
-      bestExamScore: 0,
-      dailyDate: '',
-      dailyBest: 0,
-      endlessBest: 0
-    };
-    var miniTool = getMiniTool();
-    var buildVersion = await getBuildVersion();
-    if (
-      !miniTool ||
-      typeof miniTool.getStorage !== 'function' ||
-      !isClientVersionAtLeast(buildVersion, 9460)
-    ) {
-      return fallback;
-    }
+  function normalizeRecords(raw) {
+    var parsed;
     try {
-      var res = await miniTool.getStorage({ key: STORAGE_KEY });
-      if (!res || res.data === null || typeof res.data !== 'string') {
-        return fallback;
-      }
-      var parsed = JSON.parse(res.data);
-      return {
-        examsDone: Number(parsed.examsDone) || 0,
-        bestExamScore: Number(parsed.bestExamScore) || 0,
-        dailyDate: String(parsed.dailyDate || ''),
-        dailyBest: Number(parsed.dailyBest) || 0,
-        endlessBest: Number(parsed.endlessBest) || 0
-      };
+      parsed = JSON.parse(raw) || {};
     } catch (err) {
-      return fallback;
+      parsed = {};
     }
+    var practiceScores = {};
+    ['match', 'difference', 'memory'].forEach(function (skill) {
+      var score = parsed.practiceScores && parsed.practiceScores[skill];
+      if (typeof score === 'number' && score >= 0 && score <= 100) practiceScores[skill] = score;
+    });
+    return {
+      examsDone: Number(parsed.examsDone) || 0,
+      bestExamScore: Number(parsed.bestExamScore) || 0,
+      dailyDate: String(parsed.dailyDate || ''),
+      dailyBest: Number(parsed.dailyBest) || 0,
+      dailyRules: Number(parsed.dailyRules) || 0,
+      endlessBest: Number(parsed.endlessBest) || 0,
+      practiceScores: practiceScores
+    };
+  }
+
+  async function loadRecords() {
+    var local = null;
+    try {
+      local = global.localStorage.getItem(STORAGE_KEY);
+    } catch (err) {}
+
+    var miniTool = getMiniTool();
+    if (miniTool && typeof miniTool.getStorage === 'function' && isClientVersionAtLeast(await getBuildVersion(), 9460)) {
+      try {
+        var res = await miniTool.getStorage({ key: STORAGE_KEY });
+        if (res && typeof res.data === 'string') return normalizeRecords(res.data);
+      } catch (err) {}
+    }
+    return normalizeRecords(local);
   }
 
   async function saveRecords(rec) {
-    var miniTool = getMiniTool();
-    var buildVersion = await getBuildVersion();
-    if (
-      !miniTool ||
-      typeof miniTool.setStorage !== 'function' ||
-      !isClientVersionAtLeast(buildVersion, 9460)
-    ) {
-      return false;
-    }
+    var data = JSON.stringify(rec);
+    var savedLocally = false;
     try {
-      var res = await miniTool.setStorage({
-        key: STORAGE_KEY,
-        data: JSON.stringify(rec)
-      });
-      return Boolean(res && res.errMsg === 'setStorage:ok');
-    } catch (err) {
-      return false;
+      global.localStorage.setItem(STORAGE_KEY, data);
+      savedLocally = true;
+    } catch (err) {}
+
+    var miniTool = getMiniTool();
+    if (miniTool && typeof miniTool.setStorage === 'function' && isClientVersionAtLeast(await getBuildVersion(), 9460)) {
+      try {
+        var res = await miniTool.setStorage({ key: STORAGE_KEY, data: data });
+        if (res && res.errMsg === 'setStorage:ok') return true;
+      } catch (err) {}
     }
+    return savedLocally;
   }
 
   async function writeTempImage(dataUrl) {
@@ -383,7 +385,7 @@
 
   function buildPreviewList(board) {
     var base = (previewBoards[board] || []).slice();
-    var myScore = previewMyScores[board];
+    var myScore = board === 1 && previewDailySeed !== Chroma.Math.getTodaySeed() ? null : previewMyScores[board];
     if (typeof myScore === 'number') {
       base.push({ nickname: '你（本次预览）', score: myScore, isSelf: true });
     }
@@ -406,7 +408,7 @@
     return { list: list, myRank: myRankObj };
   }
 
-  async function submitLeaderboardScore(board, score) {
+  async function submitLeaderboardScore(board, score, dailySeed) {
     var safeBoard = Math.max(1, Math.min(5, Math.round(Number(board) || 1)));
     var safeScore = Number(score);
     if (!isFinite(safeScore) || safeScore < -1000000 || safeScore > 1000000) {
@@ -418,7 +420,15 @@
       return { ok: false, reason: avail.mode };
     }
 
+    if (safeBoard === 1 && dailySeed && dailySeed !== Chroma.Math.getTodaySeed()) {
+      return { ok: false, reason: 'expired_daily' };
+    }
+
     if (avail.mode === 'preview') {
+      if (safeBoard === 1 && previewDailySeed !== Chroma.Math.getTodaySeed()) {
+        previewDailySeed = Chroma.Math.getTodaySeed();
+        previewMyScores[1] = null;
+      }
       if (previewMyScores[safeBoard] === null || safeScore > previewMyScores[safeBoard]) {
         previewMyScores[safeBoard] = safeScore;
       }
@@ -444,6 +454,9 @@
       var code = handleRankErrorCode(err);
       if (code === 2008 || code === 2999) {
         await delayMs(600);
+        if (safeBoard === 1 && dailySeed && dailySeed !== Chroma.Math.getTodaySeed()) {
+          return { ok: false, reason: 'expired_daily' };
+        }
         try {
           var retryRes = await miniTool.submitScore({ board: safeBoard, score: safeScore });
           invalidateBoardCache(safeBoard);
