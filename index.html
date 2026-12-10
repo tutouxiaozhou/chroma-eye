@@ -13,8 +13,8 @@
     }
     html, body {
       height: 100%;
-      background-color: #0E0E10;
-      color: #F4F4F6;
+      background-color: #EDE7DD;
+      color: #2A211C;
       font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif;
       -webkit-font-smoothing: antialiased;
       -webkit-tap-highlight-color: transparent;
@@ -62,18 +62,19 @@
           </div>
           <div class="fan-chip fan-3">
             <span class="chip-fill" style="background-color:#D49A89;"></span>
-            <span class="chip-foot"><span class="chip-name">白桃奶杏</span><span class="chip-hex tabular">#D49A89</span></span>
+            <span class="chip-foot"><span class="chip-name">白桃乌龙</span><span class="chip-hex tabular">#D49A89</span></span>
           </div>
           <div class="fan-chip fan-4">
             <span class="chip-fill" style="background-color:#B8332A;"></span>
-            <span class="chip-foot"><span class="chip-name">烤栗番茄</span><span class="chip-hex tabular">#B8332A</span></span>
+            <span class="chip-foot"><span class="chip-name">复古正宫红</span><span class="chip-hex tabular">#B8332A</span></span>
           </div>
         </button>
         <p class="fan-caption">点色卡可随机洗牌 · 50 色高颜值题库</p>
       </div>
 
       <div class="start-body">
-        <h1 class="start-title">你的眼睛值几万</h1>
+        <p class="start-kicker">COLOR LAB · 色感鉴定所</p>
+        <h1 class="start-title">你的眼睛<br />值几万？</h1>
         <p class="start-desc">调出目标色，找出微差，再凭记忆盲调。测测你的三项色感。</p>
 
         <div class="mode-switch" role="radiogroup" aria-label="选择挑战模式">
@@ -111,7 +112,7 @@
         </div>
 
         <p id="startup-status" class="startup-status" role="status">正在校准暗房色盘。若长时间未就绪，请退出后重新打开。</p>
-        <button id="start-btn" type="button" class="primary-cta" disabled>开始今日考试</button>
+        <button id="start-btn" type="button" class="primary-cta" disabled>挑战今日配色</button>
       </div>
     </section>
 
@@ -237,13 +238,19 @@
 
     <!-- 终局鉴定报告 -->
     <section id="screen-result" class="screen-result is-hidden">
+      <div class="result-colorbar" id="result-colorbar" aria-hidden="true"></div>
       <header class="result-top">
         <div class="result-top-bar">
           <p id="result-mode-line" class="result-mode-line tabular">今日同题 PK · 2026.12.10</p>
           <button id="preview-poster-btn" type="button" class="mini-btn">查看鉴定海报</button>
         </div>
+        <div class="result-hero">
+          <div>
         <h2 id="result-price" class="result-price tabular">¥58,600</h2>
         <p id="result-rank" class="result-rank">S · 顶级审美眼</p>
+          </div>
+          <div id="result-stamp" class="result-stamp" aria-hidden="true">S</div>
+        </div>
         <p id="result-summary" class="result-summary">口红色号盲猜大师，差半度灰都能一眼揪出来。</p>
       </header>
 
@@ -279,6 +286,7 @@
         <span class="result-rank-cta">看全榜 →</span>
       </button>
 
+      <h3 class="strips-title">色感比对报告 <span>左目标 · 右你的</span></h3>
       <div id="result-strips" class="result-strips" aria-label="色块拼接实测清单"></div>
 
       <div class="result-actions">

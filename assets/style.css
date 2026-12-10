@@ -1623,3 +1623,110 @@ button:focus {
     height: 116px;
   }
 }
+
+/* ================= XHS 纸感主题（首页 + 鉴定报告） ================= */
+.screen-start, .screen-result {
+  --paper: #F6F1E8;
+  --ink: #2A211C;
+  --ink-muted: #8A7E74;
+  --rule: rgba(42, 33, 28, 0.12);
+  --seal: #9E2A2B;
+  --serif: "Songti SC", "STSong", "Noto Serif SC", "Source Han Serif SC", Georgia, serif;
+  background-color: var(--paper);
+  background-image: radial-gradient(rgba(120, 90, 60, 0.05) 1px, transparent 1px);
+  background-size: 4px 4px;
+  color: var(--ink);
+}
+.screen-start .start-wordmark {
+  color: var(--ink); font-family: var(--serif); font-weight: 700;
+  padding-bottom: 6px; border-bottom: 2px solid var(--seal);
+}
+.screen-start .fan-chip {
+  background-color: #FBF8F2; border: 1px solid rgba(42,33,28,0.08);
+  box-shadow: 0 10px 24px rgba(80, 50, 30, 0.18); padding: 6px 6px 0; border-radius: 4px;
+}
+.screen-start .chip-fill { border-radius: 2px; }
+.screen-start .chip-foot { background-color: transparent; }
+.screen-start .chip-name { font-family: var(--serif); color: var(--ink); }
+.screen-start .chip-hex, .screen-start .fan-caption { color: var(--ink-muted); }
+.start-kicker {
+  font-size: 12px; letter-spacing: 0.18em; color: var(--seal); font-weight: 600; margin-bottom: 8px;
+}
+.screen-start .start-title {
+  font-family: var(--serif); font-size: 42px; font-weight: 900;
+  line-height: 1.12; letter-spacing: 0.01em; color: var(--ink);
+}
+.screen-start .start-desc { color: #5E534B; }
+.screen-start .mode-switch {
+  background-color: #EAE2D5; border: 0; border-radius: 999px; padding: 4px;
+}
+.screen-start .mode-btn { color: var(--ink-muted); border-radius: 999px; }
+.screen-start .mode-btn.is-selected {
+  background-color: #FFFDF8; color: var(--ink); box-shadow: 0 2px 6px rgba(80,50,30,0.12);
+}
+.screen-start .mode-hint, .screen-start .rule-v, .screen-start .startup-status { color: var(--ink-muted); }
+.screen-start .rule-k { color: var(--ink); }
+.screen-start .rule-strip { border-top-color: var(--rule); }
+.screen-start .personal-record { color: var(--seal); }
+.screen-start .practice-options select { background: #FFFDF8; color: var(--ink); border-color: var(--rule); }
+.screen-start .mini-btn, .screen-result .mini-btn {
+  background-color: transparent; color: var(--ink); border-color: rgba(42,33,28,0.25);
+}
+.screen-start .primary-cta, .screen-result .primary-cta {
+  height: 52px; border-radius: 14px; background-color: var(--seal); color: #FFF8EE;
+  font-size: 17px; letter-spacing: 0.06em; box-shadow: 0 8px 18px rgba(158, 42, 43, 0.25);
+}
+.screen-start .primary-cta::after { content: "  ›"; }
+
+/* 游戏页：保留暗房，按钮改暖白 */
+.screen-play .primary-cta { background-color: #F6F1E8; color: #2A211C; border-radius: 999px; }
+
+/* ---------- 鉴定报告 ---------- */
+.screen-result { padding-top: 0; }
+.result-colorbar {
+  display: flex; height: 10px; margin: 0 -18px 16px; flex-shrink: 0;
+  margin-top: var(--xhs-top-inset, var(--safe-area-inset-top, env(safe-area-inset-top, 0px)));
+}
+.result-colorbar span { flex: 1; }
+.result-top-bar { padding-bottom: 8px; border-bottom: 1px solid var(--rule); }
+.screen-result .result-mode-line { color: var(--ink-muted); font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+.result-hero { display: flex; align-items: center; justify-content: space-between; gap: 10px; }
+.screen-result .result-price {
+  margin-top: 14px; font-family: var(--serif); font-size: 50px; font-weight: 900;
+  letter-spacing: -0.01em; color: var(--ink);
+}
+.screen-result .result-rank { font-family: var(--serif); font-size: 22px; color: var(--seal); }
+.result-stamp {
+  flex-shrink: 0; min-width: 78px; height: 78px; padding: 0 8px;
+  display: flex; align-items: center; justify-content: center;
+  border: 3px solid var(--seal); outline: 1px solid var(--seal); outline-offset: 3px; border-radius: 6px;
+  color: var(--seal); font-family: var(--serif); font-size: 34px; font-weight: 900;
+  transform: rotate(-8deg); opacity: 0.88;
+  animation: stamp-in 420ms cubic-bezier(0.2, 1.4, 0.4, 1) 200ms both;
+}
+@keyframes stamp-in { from { transform: rotate(-8deg) scale(2.2); opacity: 0; } }
+.screen-result .result-summary { color: #5E534B; }
+.screen-result .result-metrics { border-color: var(--rule); }
+.screen-result .metric-label, .screen-result .bias-label, .screen-result .strip-sub,
+.screen-result .score-formula, .screen-result .skill-box dt { color: var(--ink-muted); }
+.screen-result .metric-val, .screen-result .bias-text, .screen-result .strip-name,
+.screen-result .strip-score, .screen-result .skill-box h3 { color: var(--ink); }
+.screen-result .metric-val, .screen-result .strip-score { font-family: var(--serif); }
+.screen-result .skill-box { border: 0; padding: 12px 0; border-top: 1px solid var(--rule); border-radius: 0; }
+.screen-result .skill-box h3, .strips-title { font-family: var(--serif); font-size: 16px; color: var(--ink); }
+.screen-result .skill-box dl { display: grid; grid-template-columns: auto 1fr auto; grid-auto-flow: row dense; gap: 12px; align-items: center; }
+.screen-result .skill-box dl > div { display: contents; }
+.screen-result .skill-box dt { grid-column: 1; font-size: 14px; color: var(--ink); font-weight: 600; }
+.screen-result .skill-box dd { grid-column: 3; margin: 0; font-family: var(--serif); font-size: 15px; color: var(--ink); text-align: right; }
+.skill-bar { grid-column: 2; position: relative; display: block; height: 8px; border-radius: 99px; background: #E6DCCD; overflow: hidden; }
+.skill-bar i { position: absolute; top: 0; bottom: 0; left: 0; background: var(--seal); border-radius: 99px; }
+.screen-result .bias-box { padding-top: 10px; border-top: 1px solid var(--rule); }
+.screen-result .result-rank-strip { background: #FFFDF8; border-color: var(--rule); color: var(--ink); }
+.screen-result .result-rank-text { color: var(--ink); }
+.screen-result .result-rank-cta { color: var(--seal); }
+.strips-title { margin-top: 6px; padding-top: 12px; border-top: 1px solid var(--rule); }
+.strips-title span { font-family: inherit; font-size: 12px; font-weight: 400; color: var(--ink-muted); margin-left: 6px; }
+.screen-result .strip-row { border-bottom-color: var(--rule); }
+.screen-result .strip-pair { width: 110px; height: 34px; border: 0; border-radius: 6px; }
+.screen-result .secondary-link { color: var(--ink); }
+.screen-result .result-actions { padding-top: 6px; border-top: 1px dashed rgba(42,33,28,0.3); }

@@ -204,7 +204,7 @@
       dom.ruleV1.textContent = '4 关调色 · 1 关辨色';
       dom.ruleK2.textContent = '用时间换提示';
       dom.ruleV2.textContent = '每项消耗 2–4 秒（暂定）';
-      dom.startBtn.textContent = '开始今日考试';
+      dom.startBtn.textContent = '挑战今日配色';
     } else if (m === 'random') {
       var focus = getPracticeFocus();
       dom.modeHint.textContent = focus ? '本局重点练' + Palettes.SKILLS[focus] + '，每次开局抽新题。'
@@ -702,7 +702,7 @@
         : !isEndless && (evalRes.tier === 'A' || evalRes.tier === 'B') ? ' is-mid' : '');
     dom.revealDiag.textContent = evalRes.diagnosis;
     dom.revealAcc.textContent = round.options ? (correct ? '1 / 1' : '0 / 1') : evalRes.accuracy.toFixed(1) + '%';
-    dom.revealDe.textContent = round.options ? '' : 'ΔE ' + evalRes.deltaE.toFixed(1);
+    dom.revealDe.textContent = round.options ? '' : '色差 ' + evalRes.deltaE.toFixed(1);
     dom.revealNote.textContent = round.options ? '' : round.color.note;
     dom.revealTargetLabel.textContent = round.options ? '异色' : '目标';
     dom.revealTargetHex.textContent = round.color.hex;
@@ -865,7 +865,11 @@
       var value = document.createElement('dd');
       label.textContent = Palettes.SKILLS[skill];
       value.textContent = Palettes.formatSkillScore(skill, scores[skill], state.records);
-      group.append(label, value);
+      var pct = Math.max(0, Math.min(100, Number(scores[skill]) || 0));
+      var bar = document.createElement('span');
+      bar.className = 'skill-bar';
+      bar.innerHTML = '<i style="width:' + pct + '%"></i>';
+      group.append(label, value, bar);
       dom.resultSkills.appendChild(group);
     });
     var weak = weakestSkill(scores);
@@ -893,6 +897,12 @@
         '</div>';
     }
     dom.resultStrips.innerHTML = html;
+    var stamp = byId('result-stamp');
+    if (stamp) stamp.textContent = String(report.rank).split(' ')[0];
+    var cb = byId('result-colorbar');
+    if (cb) cb.innerHTML = state.records.slice(0, 5).map(function (r) {
+      return '<span style="background-color:' + r.color.hex + '"></span>';
+    }).join('');
     setScreen('result');
     dom.screenResult.scrollTop = 0;
 
